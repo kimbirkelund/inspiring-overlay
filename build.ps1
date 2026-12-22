@@ -5,8 +5,8 @@
 
 .DESCRIPTION
   The three test tiers (see docs/testing.md) are selected with -Kinds:
-    Unit         fast, isolated logic tests                     (TODO: wire to the stack's runner)
-    Integration  adapters against the real external environment (TODO: wire to the stack's runner)
+    Unit         fast, isolated logic tests (cargo test, then vitest)
+    Integration  adapters against the real external environment (not configured yet)
     Acceptance   cucumber-js driving the built app as a black box
   Narrow a tier with -UnitFilter / -IntegrationFilter (test filter names) and
   -AcceptancePaths (feature files or directories passed to cucumber-js). Each, when
@@ -14,16 +14,25 @@
   Operator runs the attended @operator scenarios (cucumber-js -p operator); it
   prompts a human at the terminal, so it is never part of All.
 
-  Build (-DoBuild), Run (-DoRun), Package (-DoPackage) and the Unit/Integration tiers
-  are stubs until the stack is chosen; they report "not configured" and succeed.
-  Package must write every release artifact to dist/ - the Release workflow
-  attaches everything there to the GitHub Release.
+  -UnitFilter narrows both unit runners to tests whose name matches any of the given
+  values; a filter that matches no test in either runner fails.
+
+  Install (-DoInstall) installs the npm dependencies and shows the Rust toolchain.
+  Build (-DoBuild) builds the frontend and the app. -Configuration release builds
+  through the Tauri CLI; only that build is stamped with -Version.
+  Run (-DoRun) builds (unless -SkipBuild) and starts the app with -RunArgs.
+  Package (-DoPackage) writes a zip and its .sha256 to dist/: a universal .app on
+  macOS, the .exe on Windows. The Release workflow attaches everything in dist/ to
+  the GitHub Release.
 
   Lint (-DoLint) covers code and docs:
     Docs       prettier (markdown, JSON, YAML incl. .github workflows, JS harness)
+    Rust       cargo fmt, cargo clippy
+    TypeScript tsc (type check only)
     PowerShell PSScriptAnalyzer
     Workflows  actionlint (check-only; skipped if not installed)
-  Add -Fix to auto-format in place instead of only checking.
+  Add -Fix to auto-format in place instead of only checking; clippy, tsc and
+  actionlint only run when checking.
 
   Release orchestration drives the GitHub workflows via gh and watches them (plus
   the runs they trigger) to completion. Both preflight that the working tree is
@@ -222,6 +231,76 @@ catch
   throw "PSScriptAnalyzer failed for ${timeoutSec}s: $lastError"
 }
 
+function Install-NodeModule
+{
+  if (-not (Test-Path 'node_modules')) { Invoke-Checked 'npm' @('install') }
+}
+
+# The app crate embeds build/web at compile time, so cargo cannot compile it without the folder.
+function Initialize-WebOutputFolder
+{
+  New-Item -ItemType Directory -Force -Path (Join-Path $PSScriptRoot 'build/web') | Out-Null
+}
+
+function Get-TargetFolder
+{
+  if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { Join-Path $PSScriptRoot 'target' }
+}
+
+function Invoke-TauriBuild([string[]]$argv, [string]$AppVersion)
+{
+  $configFile = $null
+  try
+  {
+    if ($AppVersion)
+    {
+      $configFile = Join-Path ([System.IO.Path]::GetTempPath()) "tauri-version-$PID.json"
+      Set-Content -LiteralPath $configFile -Value (ConvertTo-Json -InputObject @{ version = $AppVersion })
+      $argv += @('--config', $configFile)
+    }
+    Invoke-Checked 'npx' (@('--no-install', 'tauri', 'build') + $argv)
+  }
+  finally
+  {
+    if ($configFile) { Remove-Item -LiteralPath $configFile -ErrorAction SilentlyContinue }
+  }
+}
+
+# Runs cargo test, then vitest. A filtered run must execute at least one test across the two.
+function Invoke-UnitTest([string[]]$filters)
+{
+  Install-NodeModule
+  Initialize-WebOutputFolder
+  $cargoArgs = @('test', '--workspace')
+  if ($filters) { $cargoArgs += @('--') + $filters }
+  & cargo @cargoArgs | Tee-Object -Variable cargoOutput | Out-Host
+  if ($LASTEXITCODE -ne 0) { throw "cargo $($cargoArgs -join ' ') exited $LASTEXITCODE" }
+
+  # node directly: the .cmd shim npx uses on Windows would interpret the | in the pattern.
+  $vitestArgs = @('node_modules/vitest/vitest.mjs', 'run')
+  if (-not $filters)
+  {
+    Invoke-Checked 'node' $vitestArgs
+    return
+  }
+
+  $report = Join-Path ([System.IO.Path]::GetTempPath()) "vitest-$PID.json"
+  $pattern = ($filters | ForEach-Object { [regex]::Escape($_) }) -join '|'
+  try
+  {
+    Invoke-Checked 'node' ($vitestArgs + @('-t', $pattern, '--reporter=default', '--reporter=json', "--outputFile.json=$report"))
+    $vitest = Get-Content -Raw -LiteralPath $report | ConvertFrom-Json
+  }
+  finally { Remove-Item -LiteralPath $report -ErrorAction SilentlyContinue }
+
+  $count = $vitest.numPassedTests + $vitest.numFailedTests
+  foreach ($match in ($cargoOutput | Select-String -Pattern '^test result: \w+\. (\d+) passed; (\d+) failed'))
+  {
+    $count += [int]$match.Matches[0].Groups[1].Value + [int]$match.Matches[0].Groups[2].Value
+  }
+  if ($count -eq 0) { throw "No unit test matches: $($filters -join ', ')" }
+}
+
 # --- release orchestration helpers (-DoPrepareRelease / -DoFinalizeRelease) ---
 
 function Confirm-GhReady
@@ -338,25 +417,35 @@ $selected = @(
 
 if ($DoInstall)
 {
-  Write-Step 'Installing npm dependencies (lint tooling, acceptance harness)'
+  Write-Step 'Installing npm dependencies'
   Invoke-Checked 'npm' @('install')
+  Write-Step 'Rust toolchain'
+  Invoke-Checked 'rustup' @('show')
 }
 
-$needBuild = $DoBuild -or $DoPackage -or ($DoTest -and -not $SkipBuild) -or ($DoRun -and -not $SkipBuild)
+$needBuild = $DoBuild -or ($DoTest -and -not $SkipBuild) -or ($DoRun -and -not $SkipBuild)
 if ($needBuild)
 {
-  # TODO: build with the stack's toolchain for $Configuration, stamping $Version when given.
-  Write-Skip "build (-c $Configuration; not configured)"
+  Write-Step "Build ($Configuration)"
+  Install-NodeModule
+  if ($Configuration -eq 'release')
+  {
+    Invoke-TauriBuild -argv @('--no-bundle') -AppVersion $Version
+  }
+  else
+  {
+    if ($Version) { Write-Skip "version $Version (only release builds are stamped)" }
+    Invoke-Checked 'npm' @('run', 'build')
+    Invoke-Checked 'cargo' @('build', '--workspace')
+  }
 }
 
 if ($DoTest)
 {
   if ($selected -contains 'Unit')
   {
-    # TODO: run the unit suites, narrowed to $UnitFilter when given. Fail when a filter
-    # matches no tests, rather than passing with zero tests run.
-    $unitFilters = Split-List $UnitFilter
-    Write-Skip "Unit tier (not configured) $($unitFilters -join ', ')"
+    Write-Step 'Unit tier (cargo test, vitest)'
+    Invoke-UnitTest (Split-List $UnitFilter)
   }
 
   if ($selected -contains 'Integration')
@@ -370,7 +459,7 @@ if ($DoTest)
   if ($selected -contains 'Acceptance')
   {
     Write-Step 'Acceptance tier (cucumber-js, black-box)'
-    if (-not (Test-Path 'node_modules')) { Invoke-Checked 'npm' @('install') }
+    Install-NodeModule
     $acceptancePaths = Split-List $AcceptancePaths
     if ($acceptancePaths.Count -gt 0)
     {
@@ -388,33 +477,56 @@ if ($DoTest)
   if ($selected -contains 'Operator')
   {
     Write-Step 'Operator tier (cucumber-js -p operator, attended)'
-    if (-not (Test-Path 'node_modules')) { Invoke-Checked 'npm' @('install') }
+    Install-NodeModule
     Invoke-Checked 'npx' @('cucumber-js', '-p', 'operator')
   }
 }
 
 if ($DoPackage)
 {
+  if (-not ($IsMacOS -or $IsWindows)) { throw 'Packaging is supported on macOS and Windows only.' }
   $pkgVersion = if ($Version) { $Version } else { 'dev' }
+  $platform = if ($IsMacOS) { 'macos-universal' } else { 'windows-x64' }
   $dist = Join-Path $PSScriptRoot 'dist'
   New-Item -ItemType Directory -Force -Path $dist | Out-Null
-  # TODO: write the release artifacts for $pkgVersion to $dist.
-  Write-Skip "package $pkgVersion (not configured)"
+  $zip = Join-Path $dist "inspiring-overlay-$pkgVersion-$platform.zip"
+  Remove-Item -LiteralPath $zip, "$zip.sha256" -ErrorAction SilentlyContinue
+
+  Write-Step "Package $pkgVersion ($platform)"
+  Install-NodeModule
+  if ($IsMacOS)
+  {
+    Invoke-TauriBuild -argv @('--target', 'universal-apple-darwin', '--bundles', 'app') -AppVersion $Version
+    $app = Join-Path (Get-TargetFolder) 'universal-apple-darwin/release/bundle/macos/Inspiring Overlay.app'
+    Invoke-Checked 'ditto' @('-c', '-k', '--keepParent', $app, $zip)
+  }
+  else
+  {
+    Invoke-TauriBuild -argv @('--no-bundle') -AppVersion $Version
+    Compress-Archive -LiteralPath (Join-Path (Get-TargetFolder) 'release/inspiring-overlay.exe') -DestinationPath $zip
+  }
+
+  if (-not (Test-Path -LiteralPath $zip)) { throw "Packaging wrote no $zip" }
+  $hash = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+  Set-Content -LiteralPath "$zip.sha256" -Value "$hash  $(Split-Path $zip -Leaf)`n" -NoNewline
+  Write-Step "Wrote $zip"
 }
 
 if ($DoLint)
 {
   # Prefer the pinned local prettier (reproducible in CI); fall back to a global one.
-  $localPrettier = Join-Path $PSScriptRoot 'node_modules/.bin/prettier'
-  $prettier = if (Test-Path $localPrettier) { $localPrettier } else { 'prettier' }
+  $localPrettier = Join-Path $PSScriptRoot 'node_modules/prettier/bin/prettier.cjs'
+  $prettier, $prettierArgs = if (Test-Path $localPrettier) { 'node', @($localPrettier) } else { 'prettier', @() }
   $psSettings = Join-Path $PSScriptRoot 'PSScriptAnalyzerSettings.psd1'
   $psFiles = Get-ChildItem -Path $PSScriptRoot -Recurse -File -Filter *.ps1 |
-    Where-Object { $_.FullName -notmatch '[\\/](dist|node_modules)[\\/]' }
+    Where-Object { [System.IO.Path]::GetRelativePath($PSScriptRoot, $_.FullName) -notmatch '^(dist|node_modules|target|build)[\\/]' }
 
   if ($Fix)
   {
     Write-Step 'prettier (format docs in place)'
-    Invoke-Checked $prettier @('--write', '--log-level', 'warn', '.')
+    Invoke-Checked $prettier ($prettierArgs + @('--write', '--log-level', 'warn', '.'))
+    Write-Step 'cargo fmt (format in place)'
+    Invoke-Checked 'cargo' @('fmt', '--all')
     Write-Step 'PSScriptAnalyzer (format in place)'
     $settings = Import-PowerShellDataFile -Path $psSettings
     foreach ($file in $psFiles)
@@ -430,7 +542,15 @@ if ($DoLint)
   else
   {
     Write-Step 'prettier (check docs)'
-    Invoke-Checked $prettier @('--check', '.')
+    Invoke-Checked $prettier ($prettierArgs + @('--check', '.'))
+    Write-Step 'cargo fmt (check)'
+    Invoke-Checked 'cargo' @('fmt', '--all', '--check')
+    Write-Step 'cargo clippy'
+    Initialize-WebOutputFolder
+    Invoke-Checked 'cargo' @('clippy', '--workspace', '--all-targets', '--', '-D', 'warnings')
+    Write-Step 'tsc (type check)'
+    Install-NodeModule
+    Invoke-Checked 'npx' @('--no-install', 'tsc', '--noEmit')
     Write-Step 'PSScriptAnalyzer (lint)'
     $findings = Invoke-ScriptAnalyzerIsolated -Paths $psFiles.FullName -Settings $psSettings
     if ($findings)
@@ -459,8 +579,12 @@ if ($DoLint)
 
 if ($DoRun)
 {
-  # TODO: launch the built app with $RunArgs.
-  Write-Skip "run $($RunArgs -join ' ') (not configured)"
+  $name = if ($IsWindows) { 'inspiring-overlay.exe' } else { 'inspiring-overlay' }
+  $binary = Join-Path (Get-TargetFolder) "$Configuration/$name"
+  Write-Step "Run $binary $($RunArgs -join ' ')"
+  # Piping makes PowerShell wait for a Windows GUI-subsystem binary and set $LASTEXITCODE.
+  & $binary @RunArgs | Out-Host
+  if ($LASTEXITCODE -ne 0) { throw "$binary exited $LASTEXITCODE" }
 }
 
 # Cut a release candidate: dispatch prepare-rc.yml on main and watch it plus every
