@@ -1,0 +1,17 @@
+{
+  "$schema": "https://raw.githubusercontent.com/dotnet/Nerdbank.GitVersioning/main/src/NerdBank.GitVersioning/version.schema.json",
+  "version": "0.1-alpha",
+  "publicReleaseRefSpec": [
+    "^refs/tags/release/v\\d+(?:\\.\\d+)*$",
+    "^refs/heads/rc/"
+  ],
+  "cloudBuild": {
+    "buildNumber": {
+      "enabled": true
+    }
+  },
+  "release": {
+    "tagName": "release/v{version}",
+    "branchName": "rc/v{version}"
+  }
+}

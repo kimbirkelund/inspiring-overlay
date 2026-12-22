@@ -1,0 +1,14 @@
+{
+  "name": "inspiring-overlay-tooling",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Lint tooling and the cucumber-js acceptance harness",
+  "scripts": {
+    "acceptance": "cucumber-js"
+  },
+  "devDependencies": {
+    "@cucumber/cucumber": "13.3.0",
+    "prettier": "3.10.1"
+  }
+}

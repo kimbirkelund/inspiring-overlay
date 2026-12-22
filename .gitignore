@@ -1,0 +1,11 @@
+# Release artifacts
+dist/
+
+# Node (lint tooling, acceptance harness)
+node_modules/
+
+# macOS
+.DS_Store
+
+# logs / scratch
+*.log

@@ -1,0 +1,10 @@
+node_modules/
+dist/
+.git/
+
+# Linted by PSScriptAnalyzer, not prettier (no parser).
+*.ps1
+# Gherkin has no prettier parser.
+*.feature
+# version.json is written and formatted by nbgv, not us.
+version.json

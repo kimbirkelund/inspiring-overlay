@@ -1,0 +1,89 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  lint:
+    name: lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version: 24.22.3
+          cache: npm
+
+      # Installs the pinned prettier (build.ps1 -DoLint prefers node_modules/.bin).
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Install PSScriptAnalyzer
+        shell: pwsh
+        run: |
+          $match = Select-String -Path build.ps1 -Pattern "^\`$PSScriptAnalyzerVersion = '([\d.]+)'"
+          if (-not $match) { throw 'PSScriptAnalyzerVersion pin not found in build.ps1' }
+          $version = $match.Matches[0].Groups[1].Value
+          if (-not (Get-Module -ListAvailable PSScriptAnalyzer | Where-Object { $_.Version -eq $version })) {
+            Install-Module PSScriptAnalyzer -RequiredVersion $version -Force -Scope CurrentUser
+          }
+
+      # prettier (markdown/JSON/YAML) + PSScriptAnalyzer.
+      - name: Lint
+        shell: pwsh
+        run: ./build.ps1 -DoLint
+
+  actionlint:
+    name: actionlint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - name: Lint GitHub workflows (actionlint)
+        uses: reviewdog/action-actionlint@v1.84.1
+        with:
+          fail_level: error
+
+  # TODO: pick the runner and toolchain setup the project's stack needs.
+  build:
+    name: build (release)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+
+      # Builds the release configuration the Release workflow ships, so
+      # release-config breakage is caught on every push/PR.
+      - name: Build release configuration
+        shell: pwsh
+        run: ./build.ps1 -DoBuild -Configuration release
+
+  test:
+    name: test (unit)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+
+      # Unit tier only. Tiers that need a real environment run locally (see
+      # docs/testing.md).
+      - name: Build and test (unit)
+        shell: pwsh
+        run: ./build.ps1 -DoTest -Kinds Unit
+
+  # Single aggregate gate: this is the only check the branch ruleset requires, so
+  # every job above is gated and new jobs added to `needs` are covered without
+  # touching the ruleset. (GitHub's native "require workflow" rule is org-only.)
+  ci-success:
+    name: ci-success
+    needs: [lint, actionlint, build, test]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify all required jobs succeeded
+        run: |
+          echo "results: lint=${{ needs.lint.result }} actionlint=${{ needs.actionlint.result }} build=${{ needs.build.result }} test=${{ needs.test.result }}"
+          if ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}; then
+            echo "::error::One or more required jobs did not succeed."
+            exit 1
+          fi

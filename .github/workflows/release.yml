@@ -1,0 +1,99 @@
+name: Release
+
+# Build the release artifacts and publish them to a GitHub Release. Triggered by
+# pushing a release tag like `release/v1.2.3` (final release) or pushing an `rc/*`
+# branch (prerelease). The version is computed by nbgv from git state (version.json
+# + git height), not parsed from the ref. Everything `build.ps1 -DoPackage` writes
+# to dist/ is attached to the release.
+on:
+  push:
+    tags:
+      - 'release/v*'
+    branches:
+      - 'rc/**'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: release
+    # TODO: pick the runner and toolchain setup the project's stack needs.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          # nbgv derives the version from git height, so it needs full history.
+          fetch-depth: 0
+
+      # nbgv runs as a .NET tool; hosted runners don't guarantee a runtime.
+      - uses: actions/setup-dotnet@v6.1.0
+        with:
+          dotnet-version: 10.0.404
+
+      # Deterministic version from git state (version.json + git height) rather than
+      # the tag name. Exposes fields like NpmPackageVersion as step outputs.
+      - name: Compute version (nbgv)
+        id: v
+        uses: dotnet/nbgv@v0.5.2
+
+      # A tag push is a final release; an rc/* branch push is a prerelease. A branch
+      # event has no tag, so synthesize release/v<version> for action-gh-release.
+      - name: Determine release metadata
+        id: meta
+        env:
+          VERSION: ${{ steps.v.outputs.NpmPackageVersion }}
+        run: |
+          if [ "$GITHUB_REF_TYPE" = "tag" ]; then
+            tag="$GITHUB_REF_NAME"
+            prerelease=false
+          else
+            tag="release/v$VERSION"
+            prerelease=true
+          fi
+          {
+            echo "tag=$tag"
+            echo "prerelease=$prerelease"
+          } >> "$GITHUB_OUTPUT"
+
+      # Gate the release on the unit tier, the same tier CI runs.
+      - name: Unit tests
+        shell: pwsh
+        run: ./build.ps1 -DoTest -Kinds Unit
+
+      - name: Package
+        shell: pwsh
+        run: ./build.ps1 -DoPackage -Version "${{ steps.v.outputs.NpmPackageVersion }}"
+
+      # PR-based changelog. For a FINAL release we diff against the latest
+      # NON-prerelease tag (skipping the rc betas), which action-gh-release's
+      # generate_release_notes flag can't do — so we call the generate-notes API
+      # directly with previous_tag_name. The API honors .github/release.yml
+      # (categories/excludes).
+      - name: Compose release notes
+        id: notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.meta.outputs.tag }}
+          PRERELEASE: ${{ steps.meta.outputs.prerelease }}
+        run: |
+          args=(-f tag_name="$TAG" -f target_commitish="$GITHUB_SHA")
+          if [ "$PRERELEASE" = "false" ]; then
+            # latest final tag (release/vX.Y.Z, no prerelease), excluding this one
+            prev=$(git tag --list 'release/v*' | grep -E '^release/v[0-9]+\.[0-9]+\.[0-9]+$' | grep -vFx "$TAG" | sort -V | tail -n1)
+            [ -n "$prev" ] && args+=(-f previous_tag_name="$prev")
+          fi
+          notes="$RUNNER_TEMP/notes.md"
+          gh api "repos/$GITHUB_REPOSITORY/releases/generate-notes" "${args[@]}" --jq .body > "$notes"
+          echo "path=$notes" >> "$GITHUB_OUTPUT"
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v3.0.5
+        with:
+          tag_name: ${{ steps.meta.outputs.tag }}
+          # For an rc push the tag doesn't exist yet; without this the API creates it
+          # on the default branch (main). Pin it to the commit that triggered the run.
+          target_commitish: ${{ github.sha }}
+          prerelease: ${{ steps.meta.outputs.prerelease }}
+          body_path: ${{ steps.notes.outputs.path }}
+          files: dist/*
