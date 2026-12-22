@@ -37,8 +37,9 @@ export class App {
     return this.#log.events
   }
 
-  async start() {
-    this.#process = this.#launch([])
+  /** Starts the app, with a command if given. */
+  async start(command) {
+    this.#process = this.#launch(command ? [command] : [])
     const started = await this.waitFor('app.started').catch((error) => {
       if (this.#process.exitCode !== 0) throw error
       // A running instance takes over the launch, which then ends well.

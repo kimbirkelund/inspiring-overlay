@@ -7,9 +7,9 @@ class AcceptanceWorld extends World {
   #isDisposed = false
 
   /** Starts the app. `this.app` is the latest one started. */
-  async startApp(options) {
+  async startApp({ command, ...options } = {}) {
     this.app = this.#own(() => new App(options))
-    await this.app.start()
+    await this.app.start(command)
     return this.app
   }
 

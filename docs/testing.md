@@ -71,7 +71,8 @@ that you start the run from:
 macOS holds the terminal responsible for the programs started from it, so granting them to the app
 or to a test helper has no effect on a run. Under a terminal multiplexer, it is the terminal app
 that the multiplexer was first started from. When one is missing, the tier is skipped with a message
-that names it. Nothing ever prompts for a permission. Restart the terminal app after granting one.
+that names it. Nothing ever prompts for a permission. Restart the terminal app after granting one;
+during the attended scenario that turns both off and on, do so once the run has ended.
 
 ### Signing development builds
 
@@ -109,7 +110,8 @@ than dropping the requirement. Conventions:
 - Tag `@operator`; exclude from the default/CI run. cucumber-js ANDs config `tags` with CLI
   `--tags`, so expose a named profile instead of a tag flag: run with
   `./build.ps1 -DoTest -Kinds Operator`, which wraps `npx cucumber-js -p operator`.
-- Block for real: read `/dev/tty` synchronously, not `process.stdin` (cucumber detaches it).
+- Block for real: read `/dev/tty` (`CONIN$` on Windows) synchronously, not `process.stdin` (cucumber
+  detaches it).
 - Set `timeout: -1` on the attended step/hook — the human wait exceeds the 5s cap.
 - Verify the substituted precondition by ground truth, looping until it agrees. Do not guess the
   environment (`TERM_PROGRAM` / ppid are unreliable under multiplexers and reparenting).

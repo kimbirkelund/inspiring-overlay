@@ -27,6 +27,7 @@ export class Target {
     this.#process.stdout.on('data', (chunk) => {
       try {
         this.#log.append(chunk)
+        for (const event of this.events) event.receivedAt ??= Date.now()
       } catch (error) {
         this.#failure ??= error
       }

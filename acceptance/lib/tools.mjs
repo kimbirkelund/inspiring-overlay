@@ -31,6 +31,14 @@ export async function runTool(name, ...args) {
 }
 
 /**
+ * The main screen and its usable area, in the coordinates of the app's log, and whether the session
+ * is locked.
+ */
+export function readDesktop() {
+  return runTool('desktop')
+}
+
+/**
  * What the system says about a window of the process, and which process is frontmost. Traits that
  * cannot be observed are null.
  */
