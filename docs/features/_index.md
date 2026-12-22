@@ -6,8 +6,11 @@ Per-feature requirements and descriptions. Each feature lives in its own directo
 Each feature has a unique **2-character code** used to form its requirement IDs (`RF-N`); see
 [conventions](../conventions.md).
 
-| Feature | Code | Status | Description |
-| ------- | ---- | ------ | ----------- |
+| Feature                                  | Code | Status | Description                                                                                      |
+| ---------------------------------------- | ---- | ------ | ------------------------------------------------------------------------------------------------ |
+| [Slide library](slide-library/_index.md) | `SL` | Draft  | Collect markdown decks from the configured sources, split them into slides, pick the next slide. |
+| [Overlay](overlay/_index.md)             | `OV` | Draft  | Show a slide in a translucent, non-focusing, top-most overlay on unlock, and hide it again.      |
+| [Styling](styling/_index.md)             | `ST` | Draft  | Render slide markdown with a pleasant default stylesheet the user can replace.                   |
 
 See the [foundations](../_index.md#foundations) for global constraints, cross-cutting requirements,
 and definitions that all features must honor.

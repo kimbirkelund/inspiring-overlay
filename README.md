@@ -2,7 +2,9 @@
 
 [![Developed with AI](https://img.shields.io/badge/developed%20with-AI-8A2BE2?logo=claude&logoColor=white)](https://claude.com/claude-code)
 
-TODO: describe what the app does.
+A background app that shows one slide of your own markdown notes in a translucent overlay each time
+you unlock your session, and fades it away after a while or as soon as you type. See
+[`docs/`](docs/_index.md).
 
 ## Development flow
 

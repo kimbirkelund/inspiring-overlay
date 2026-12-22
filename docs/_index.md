@@ -1,6 +1,8 @@
 # inspiring-overlay — Documentation
 
-TODO: one paragraph on what the app does. Requirements are written in EARS syntax to guide which
+A background app that, whenever the user unlocks their session, shows one slide of their own
+markdown notes in a translucent overlay on top of everything, without taking focus, and fades it
+away after a while or as soon as they type. Requirements are written in EARS syntax to guide which
 feature to work on and to generate BDD-style acceptance tests, which are made executable and used as
 the basis for coding (see [README](../README.md)).
 
@@ -22,6 +24,7 @@ Global rules that apply across all features:
 - [Cross-cutting requirements](cross-cutting.md) — behavioral requirements (`X-*`) that apply to
   every feature.
 - [Definitions](definitions.md) — shared domain vocabulary.
+- [Configuration](configuration.md) — the configuration file: where it lives and what it holds.
 
 ## Features
 

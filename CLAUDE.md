@@ -15,6 +15,12 @@ constraint facts belong in `docs/constraints.md` and feature `description.md`, n
 prose. Keep code and docs in sync: a change that renames or moves code, or adds a constraint,
 updates every doc that references it (README, CLAUDE.md, `docs/`) in the same change.
 
+User-facing docs (README, `docs/configuration.md` and other how-to pages) explain what the app does
+and how to use it. They never cite requirement or constraint IDs (`C-*`, `X-*`, `RF-*`), just as
+they never cite code. Requirements inform both code and docs and are cited from tests; the
+requirement files (`constraints.md`, `cross-cutting.md`, `definitions.md`, and each feature's
+`requirements.md` and `description.md`) may cite each other.
+
 ## Testing
 
 Three tiers (see [`docs/testing.md`](docs/testing.md)): **unit** (pure logic, fast, isolated),
