@@ -111,11 +111,14 @@ fn report_content_size(width: f64, height: f64, driver: State<Driver>) -> Result
 }
 
 #[tauri::command]
-fn fade_in_done(driver: State<Driver>) {
+fn fade_in_done(opacities: Vec<f64>, driver: State<Driver>, log: State<Log>) {
+    log.write(&Event::OverlayFadedIn { opacities });
     driver.input(Input::FadeInDone);
 }
 
 #[tauri::command]
-fn fade_out_done(driver: State<Driver>) {
+fn fade_out_done(opacities: Vec<f64>, driver: State<Driver>, log: State<Log>) {
+    // Before the driver hears of it, because it then logs the hide.
+    log.write(&Event::OverlayFadedOut { opacities });
     driver.input(Input::FadeOutDone);
 }
