@@ -12,4 +12,7 @@ tauri-build = { version = "2.8.1", features = [] }
 
 [dependencies]
 overlay-core = { path = "../crates/overlay-core" }
-tauri = { version = "2.13.1", features = [] }
+tauri = { version = "2.13.1", features = ["macos-private-api"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+tauri-nspanel = { git = "https://github.com/ahkohd/tauri-nspanel", rev = "ef6e3090a6083c653955ca0b6e7f6c6ae1453d40" }
