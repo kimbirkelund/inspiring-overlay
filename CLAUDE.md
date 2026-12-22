@@ -23,11 +23,11 @@ requirement files (`constraints.md`, `cross-cutting.md`, `definitions.md`, and e
 
 ## Testing
 
-Three tiers (see [`docs/testing.md`](docs/testing.md)): **unit** (pure logic, fast, isolated),
-**integration** (adapters against the real external environment), **acceptance** (cucumber-js
-driving the built app as a black box). Test at the lowest tier that can prove the behavior; push
-logic into pure modules and unit-test it test-first (TDD) whenever practical. Run with
-`./build.ps1 -DoTest` (`-Kinds Unit|Integration|Acceptance|All`).
+Three tiers (see [`docs/testing.md`](docs/testing.md)): **unit** (pure logic, fast, isolated;
+`cargo test` and vitest), **integration** (adapters against the real external environment),
+**acceptance** (cucumber-js driving the built app as a black box). Test at the lowest tier that can
+prove the behavior; push logic into pure modules and unit-test it test-first (TDD) whenever
+practical. Run with `./build.ps1 -DoTest` (`-Kinds Unit|Integration|Acceptance|All`).
 
 CI runs the **unit tier only**. A green CI therefore does **not** exercise the acceptance harness,
 so verify dependency bumps that touch it (e.g. cucumber-js) locally with

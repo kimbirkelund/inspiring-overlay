@@ -6,6 +6,31 @@ A background app that shows one slide of your own markdown notes in a translucen
 you unlock your session, and fades it away after a while or as soon as you type. See
 [`docs/`](docs/_index.md).
 
+## Install
+
+Downloads are on the [releases page](https://github.com/kimbirkelund/inspiring-overlay/releases).
+
+### Windows
+
+Install with [Scoop](https://scoop.sh):
+
+```sh
+scoop bucket add kimbirkelund https://github.com/kimbirkelund/scoop-bucket
+scoop install inspiring-overlay
+```
+
+Prereleases are installed with `scoop install inspiring-overlay-beta`. The app uses the WebView2
+runtime that ships with Windows 11.
+
+### macOS
+
+Download `inspiring-overlay-<version>-macos-universal.zip`, unpack it, and remove the quarantine
+flag before the first start. The app is not notarized, so macOS refuses to open it otherwise.
+
+```sh
+xattr -dr com.apple.quarantine "Inspiring Overlay.app"
+```
+
 ## Development flow
 
 Requirements are written in **EARS** syntax to guide which feature to work on and to generate
@@ -27,13 +52,23 @@ it.
 
 ## Build / test / run
 
+Prerequisites:
+
+- Rust, installed with [rustup](https://rustup.rs); the toolchain version is picked up from the
+  repository;
+- [Node.js](https://nodejs.org) 24;
+- [PowerShell 7](https://learn.microsoft.com/powershell/scripting/install/installing-powershell);
+- the platform build tools: Xcode Command Line Tools on macOS, Microsoft C++ Build Tools on Windows.
+
 Use [`build.ps1`](build.ps1) (PowerShell) as the entry point. `./build.ps1 -?` lists every switch.
 
 ```sh
-./build.ps1 -DoInstall         # npm dependencies (lint tooling, acceptance harness)
+./build.ps1 -DoInstall         # npm dependencies and the Rust toolchain
 ./build.ps1 -DoBuild
+./build.ps1 -DoRun
 ./build.ps1 -DoTest
 ./build.ps1 -DoLint            # check only; add -Fix to format in place
+./build.ps1 -DoPackage         # release zip for the current OS, written to dist/
 ```
 
 ## Releasing
@@ -49,10 +84,15 @@ height). `main` carries the next `-alpha` version.
    outstanding `rc/*` branch: it stabilizes the version, tags `release/v<version>`, which publishes
    the final release, merges the stabilization back into `main`, and deletes the RC branch.
 
-Both watch every run they trigger to completion. The workflows need:
+Each release carries a zip and its `.sha256` for macOS and for Windows. Publishing also updates the
+[Scoop bucket](https://github.com/kimbirkelund/scoop-bucket): `inspiring-overlay` for a final
+release, `inspiring-overlay-beta` for a prerelease.
+
+Both commands watch every run they trigger to completion. The workflows need:
 
 - a `PAT_RELEASE` secret (a PAT or GitHub App token with repo + PR scope), because pushes and PRs
-  made with the default `GITHUB_TOKEN` don't trigger other workflows;
+  made with the default `GITHUB_TOKEN` don't trigger other workflows. It also needs Contents
+  read/write access to the Scoop bucket repository;
 - "Allow auto-merge" enabled in the repo settings;
 - a branch ruleset on `main` requiring the `ci-success` check.
 
