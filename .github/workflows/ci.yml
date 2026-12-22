@@ -7,17 +7,26 @@ on:
 
 jobs:
   lint:
-    name: lint
-    runs-on: ubuntu-latest
+    name: lint (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
     steps:
       - uses: actions/checkout@v7.0.1
+
+      - name: Install Rust toolchain
+        run: rustup show
+
+      - uses: Swatinem/rust-cache@v2.9.3
 
       - uses: actions/setup-node@v7.1.0
         with:
           node-version: 24.22.3
           cache: npm
 
-      # Installs the pinned prettier (build.ps1 -DoLint prefers node_modules/.bin).
+      # Installs the pinned prettier, which build.ps1 -DoLint prefers over a global one.
       - name: Install dependencies
         run: npm ci
 
@@ -31,7 +40,6 @@ jobs:
             Install-Module PSScriptAnalyzer -RequiredVersion $version -Force -Scope CurrentUser
           }
 
-      # prettier (markdown/JSON/YAML) + PSScriptAnalyzer.
       - name: Lint
         shell: pwsh
         run: ./build.ps1 -DoLint
@@ -46,12 +54,28 @@ jobs:
         with:
           fail_level: error
 
-  # TODO: pick the runner and toolchain setup the project's stack needs.
   build:
-    name: build (release)
-    runs-on: ubuntu-latest
+    name: build (release, ${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
     steps:
       - uses: actions/checkout@v7.0.1
+
+      - name: Install Rust toolchain
+        run: rustup show
+
+      - uses: Swatinem/rust-cache@v2.9.3
+
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version: 24.22.3
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
 
       # Builds the release configuration the Release workflow ships, so
       # release-config breakage is caught on every push/PR.
@@ -60,10 +84,27 @@ jobs:
         run: ./build.ps1 -DoBuild -Configuration release
 
   test:
-    name: test (unit)
-    runs-on: ubuntu-latest
+    name: test (unit, ${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
     steps:
       - uses: actions/checkout@v7.0.1
+
+      - name: Install Rust toolchain
+        run: rustup show
+
+      - uses: Swatinem/rust-cache@v2.9.3
+
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version: 24.22.3
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
 
       # Unit tier only. Tiers that need a real environment run locally (see
       # docs/testing.md).
