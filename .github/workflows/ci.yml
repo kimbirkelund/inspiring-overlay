@@ -116,10 +116,14 @@ jobs:
     if: always()
     runs-on: ubuntu-latest
     steps:
+      # Requires success rather than rejecting known failures, so a result such as
+      # `abandoned` (no runner picked the job up) cannot pass the gate.
       - name: Verify all required jobs succeeded
+        env:
+          NEEDS: ${{ toJSON(needs) }}
         run: |
-          echo "results: lint=${{ needs.lint.result }} actionlint=${{ needs.actionlint.result }} build=${{ needs.build.result }} test=${{ needs.test.result }}"
-          if ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}; then
+          jq -r 'to_entries[] | "\(.key)=\(.value.result)"' <<< "$NEEDS"
+          if ! jq -e 'length > 0 and all(.[]; .result == "success")' <<< "$NEEDS" > /dev/null; then
             echo "::error::One or more required jobs did not succeed."
             exit 1
           fi
