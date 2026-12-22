@@ -8,7 +8,7 @@ use overlay_core::cli::{self, Command};
 use overlay_core::events::Event;
 use overlay_core::geometry::Size;
 use overlay_core::paths;
-use overlay_core::state::{Input, Trigger};
+use overlay_core::state::{HideReason, Input, Trigger};
 use tauri::{AppHandle, Manager, State};
 
 use driver::Driver;
@@ -52,7 +52,8 @@ pub fn run() {
                 .ok_or("the overlay window is missing")?;
             window.set_title(overlay_core::window_title())?;
             platform::prepare_overlay(&window)?;
-            driver::start(messages, window, log);
+            driver::start(messages, window, log.clone());
+            observe(&app.state::<Driver>(), &log);
             Ok(())
         })
         .build(tauri::generate_context!())
@@ -65,6 +66,30 @@ pub fn run() {
     }
     platform::configure_app(&mut app);
     app.run(|_, _| {});
+}
+
+/// What cannot be observed is logged, and the overlay still shows.
+fn observe(driver: &Driver, log: &Log) {
+    let on_unlock = driver.clone();
+    let on_click = driver.clone();
+    let on_key = driver.clone();
+    let keys = match platform::missing_permission() {
+        Some(permission) => {
+            log.write(&Event::permission_missing(permission));
+            Ok(())
+        }
+        None => platform::observe_keys(move || on_key.input(Input::Hide(HideReason::Key))),
+    };
+    let observed = [
+        platform::observe_unlocks(move || on_unlock.input(Input::Show(Trigger::Unlock))),
+        platform::observe_clicks(move |point| on_click.click(point)),
+        keys,
+    ];
+    for error in observed.into_iter().filter_map(Result::err) {
+        log.write(&Event::Error {
+            message: error.to_string(),
+        });
+    }
 }
 
 fn handle_second_launch(app: &AppHandle, args: Vec<String>) {

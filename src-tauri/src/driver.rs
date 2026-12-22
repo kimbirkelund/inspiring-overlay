@@ -5,12 +5,12 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use overlay_core::events::Event;
-use overlay_core::geometry::{Rect, Size};
-use overlay_core::state::{Effect, Input, Overlay, Trigger};
+use overlay_core::geometry::{Point, Rect, Size};
+use overlay_core::state::{Effect, HideReason, Input, Overlay, Trigger};
 use tauri::{Emitter, WebviewWindow};
 
 use crate::logging::Log;
-use crate::platform;
+use crate::platform::{self, Shown};
 
 const FADE_IN: &str = "overlay:fade-in";
 const FADE_OUT: &str = "overlay:fade-out";
@@ -22,6 +22,8 @@ const FADE_OUT_TIMEOUT: Duration = Duration::from_secs(1);
 pub enum Message {
     Input(Input),
     ContentSize(Size),
+    /// A click anywhere on screen, in the coordinates of the platform.
+    Click(Point),
 }
 
 /// Never blocks the caller. Messages sent before [`start`] wait for it.
@@ -44,6 +46,10 @@ impl Driver {
         self.send(Message::ContentSize(size));
     }
 
+    pub fn click(&self, point: Point) {
+        self.send(Message::Click(point));
+    }
+
     fn send(&self, message: Message) {
         // Fails only while the app is shutting down.
         let _ = self.sender.send(message);
@@ -55,7 +61,8 @@ pub fn start(receiver: Receiver<Message>, window: WebviewWindow, log: Log) {
 }
 
 trait Stage {
-    fn fade_in(&self, content: Size) -> platform::Result<()>;
+    /// Returns the overlay's frame.
+    fn fade_in(&self, content: Size) -> platform::Result<Rect>;
     fn fade_out(&self) -> platform::Result<()>;
     fn order_out(&self) -> platform::Result<()>;
     fn log(&self, event: Event);
@@ -67,13 +74,11 @@ struct Screen {
 }
 
 impl Stage for Screen {
-    fn fade_in(&self, content: Size) -> platform::Result<()> {
-        let shown = order_in(&self.window, content)?;
+    fn fade_in(&self, content: Size) -> platform::Result<Rect> {
+        let Shown { window, frame } = platform::show_overlay(&self.window, content)?;
         self.window.emit(FADE_IN, ())?;
-        if let Some((window, frame)) = shown {
-            self.log(Event::OverlayShown { window, frame });
-        }
-        Ok(())
+        self.log(Event::OverlayShown { window, frame });
+        Ok(frame)
     }
 
     fn fade_out(&self) -> platform::Result<()> {
@@ -81,18 +86,12 @@ impl Stage for Screen {
     }
 
     fn order_out(&self) -> platform::Result<()> {
-        Ok(self.window.hide()?)
+        platform::hide_overlay(&self.window)
     }
 
     fn log(&self, event: Event) {
         self.log.write(&event);
     }
-}
-
-/// Returns the native window number and frame, once the platform reports them.
-fn order_in(window: &WebviewWindow, _content: Size) -> platform::Result<Option<(u64, Rect)>> {
-    platform::show_overlay(window)?;
-    Ok(None)
 }
 
 /// Handles messages until every [`Driver`] is gone. A page that does not report the end of its
@@ -135,7 +134,9 @@ fn carry_out(effect: Effect, flow: &mut Flow, stage: &impl Stage) -> platform::R
                 .content
                 .ok_or_else(|| "the page has not reported its size".into())
                 .and_then(|content| stage.fade_in(content));
-            if shown.is_err() {
+            if let Ok(frame) = shown {
+                flow.frame = Some(frame);
+            } else {
                 flow.handle(Message::Input(Input::ShowFailed));
                 if let Err(error) = stage.order_out() {
                     stage.log(Event::Error {
@@ -143,7 +144,7 @@ fn carry_out(effect: Effect, flow: &mut Flow, stage: &impl Stage) -> platform::R
                     });
                 }
             }
-            shown
+            shown.map(|_| ())
         }
         Effect::FadeOut => stage.fade_out(),
         Effect::OrderOut(reason) => {
@@ -164,6 +165,7 @@ struct Flow {
     overlay: Overlay,
     content: Option<Size>,
     show: Option<Trigger>,
+    frame: Option<Rect>,
 }
 
 impl Flow {
@@ -183,6 +185,13 @@ impl Flow {
                 }
             }
             Message::Input(input) => self.overlay.handle(input),
+            Message::Click(point) => {
+                if self.frame?.contains(point) {
+                    self.overlay.handle(Input::Hide(HideReason::Click))
+                } else {
+                    None
+                }
+            }
         }
     }
 }
@@ -192,7 +201,6 @@ mod tests {
     use std::cell::Cell;
 
     use super::*;
-    use overlay_core::state::HideReason;
 
     const SHOW: Message = Message::Input(Input::Show(Trigger::Show));
     const UNLOCK: Message = Message::Input(Input::Show(Trigger::Unlock));
@@ -250,6 +258,14 @@ mod tests {
         );
     }
 
+    const FRAME: Rect = Rect {
+        x: -10.0,
+        y: 100.0,
+        width: 300.0,
+        height: 200.0,
+    };
+    const INSIDE: Message = Message::Click(Point { x: -1.0, y: 150.0 });
+    const OUTSIDE: Message = Message::Click(Point { x: 1.0, y: 99.0 });
     const FADED_OUT: Message = Message::Input(Input::FadeOutDone);
     const LONG: Duration = Duration::from_secs(3600);
 
@@ -285,10 +301,10 @@ mod tests {
     }
 
     impl Stage for FakeStage {
-        fn fade_in(&self, _content: Size) -> platform::Result<()> {
+        fn fade_in(&self, _content: Size) -> platform::Result<Rect> {
             self.call(Call::FadeIn)?;
             match self.failing_fade_ins.get() {
-                0 => Ok(()),
+                0 => Ok(FRAME),
                 left => {
                     self.failing_fade_ins.set(left - 1);
                     Err("no window".into())
@@ -357,6 +373,32 @@ mod tests {
         drop(driver);
         worker.join().unwrap();
         assert_eq!(calls.iter().next(), None);
+    }
+
+    // ROV-8
+    #[test]
+    fn only_a_click_inside_the_frame_hides() {
+        assert_eq!(calls(&[SIZE, SHOW, OUTSIDE], 0), [Call::FadeIn]);
+        assert_eq!(
+            calls(&[SIZE, SHOW, INSIDE, FADED_OUT], 0),
+            [
+                Call::FadeIn,
+                Call::FadeOut,
+                Call::OrderOut,
+                Call::Log(Event::OverlayHidden {
+                    reason: HideReason::Click
+                })
+            ]
+        );
+    }
+
+    #[test]
+    fn a_click_while_hidden_does_nothing() {
+        assert_eq!(calls(&[INSIDE], 0), []);
+        assert_eq!(
+            calls(&[SIZE, SHOW, KEY, FADED_OUT, INSIDE], 0),
+            [Call::FadeIn, Call::FadeOut, Call::OrderOut, hidden()]
+        );
     }
 
     #[test]

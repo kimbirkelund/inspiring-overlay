@@ -31,6 +31,11 @@ flag before the first start. The app is not notarized, so macOS refuses to open 
 xattr -dr com.apple.quarantine "Inspiring Overlay.app"
 ```
 
+To hide the overlay when you press a key, the app needs the Input Monitoring permission: enable it
+under System Settings > Privacy & Security > Input Monitoring, adding the app with `+` if it is not
+listed, then restart the app. Without it, the overlay still appears, and a click on it hides it. The
+app only notices that a key was pressed; it never records which one.
+
 ## Usage
 
 Start the app and leave it running. It has no window, Dock icon or taskbar button of its own; only
