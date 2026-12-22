@@ -3,12 +3,24 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "description": "Lint tooling and the cucumber-js acceptance harness",
+  "description": "Frontend of the app, lint tooling and the cucumber-js acceptance harness",
   "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "tauri": "tauri",
     "acceptance": "cucumber-js"
   },
   "devDependencies": {
     "@cucumber/cucumber": "13.3.0",
-    "prettier": "3.10.1"
+    "@tauri-apps/cli": "2.13.1",
+    "prettier": "3.10.1",
+    "typescript": "7.1.2",
+    "vite": "8.4.5",
+    "vitest": "5.1.2"
+  },
+  "dependencies": {
+    "markdown-it": "15.2.0"
   }
 }
