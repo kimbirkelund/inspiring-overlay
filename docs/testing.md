@@ -28,9 +28,8 @@ acceptance tier.
 
 Tiers that need a real environment are environment-dependent: `build.ps1` preflights what they need
 and skips them with a clear message when it is absent, rather than reporting false failures. CI runs
-the unit tier only, on Linux and without the app crate's own tests, since the rest does not depend
-on the OS. The release build and clippy run on macOS and Windows. Unit tests added to the app crate
-need a CI step on those two (`./build.ps1 -DoTest -Kinds Unit -Scope Platform`).
+the unit tier only: the app crate's own tests on macOS and Windows, next to the release build and
+clippy, and everything else on Linux, since it does not depend on the OS.
 
 ## Attended (@operator) scenarios
 

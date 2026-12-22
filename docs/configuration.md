@@ -33,3 +33,10 @@ Dock or taskbar), and the maximum width is half the width the screen would have 
 overlay keeps a sensible shape on an ultrawide screen.
 
 To match more than one extension, use a brace pattern: `~/notes/**/*.{md,markdown}`.
+
+## Moving the app's files
+
+Set the environment variable `INSPIRING_OVERLAY_ROOT` to a folder before starting the app to keep
+its files there instead of in their usual places: configuration in `config`, logs in `logs` and
+saved state in `state` under that folder. This is useful for trying the app out without touching
+your own files.

@@ -1,6 +1,7 @@
 use std::sync::mpsc;
 
-use tauri::{ActivationPolicy, App, Builder, WebviewWindow, Wry};
+use overlay_core::paths::BaseDirs;
+use tauri::{ActivationPolicy, App, Builder, Manager, WebviewWindow, Wry};
 use tauri_nspanel::{
     CollectionBehavior, ManagerExt, PanelLevel, StyleMask, WebviewWindowExt, tauri_panel,
 };
@@ -24,6 +25,12 @@ pub fn configure_builder(builder: Builder<Wry>) -> Builder<Wry> {
 /// Must run before the event loop starts: launching with the default policy activates the app.
 pub fn configure_app(app: &mut App) {
     app.set_activation_policy(ActivationPolicy::Accessory);
+}
+
+pub fn base_dirs(app: &App) -> super::Result<BaseDirs> {
+    Ok(BaseDirs::MacOs {
+        home: app.path().home_dir()?,
+    })
 }
 
 pub fn prepare_overlay(window: &WebviewWindow) -> super::Result<()> {

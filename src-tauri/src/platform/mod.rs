@@ -12,4 +12,4 @@ mod windows;
 #[cfg(target_os = "windows")]
 pub use windows::*;
 
-type Result<T> = std::result::Result<T, Box<dyn Error>>;
+pub type Result<T> = std::result::Result<T, Box<dyn Error>>;

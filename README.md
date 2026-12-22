@@ -31,6 +31,24 @@ flag before the first start. The app is not notarized, so macOS refuses to open 
 xattr -dr com.apple.quarantine "Inspiring Overlay.app"
 ```
 
+## Usage
+
+Start the app and leave it running. It has no window, Dock icon or taskbar button of its own; only
+one instance runs at a time. Run the executable again to control it:
+
+| Command                  | Effect                                                         |
+| ------------------------ | -------------------------------------------------------------- |
+| `inspiring-overlay`      | Starts the app. Does nothing if it is already running          |
+| `inspiring-overlay show` | Shows the overlay, starting the app first if it is not running |
+| `inspiring-overlay quit` | Stops the running app                                          |
+
+On macOS the executable is inside the app: `Inspiring Overlay.app/Contents/MacOS/inspiring-overlay`.
+
+The log is `inspiring-overlay.log`, in `~/Library/Logs/inspiring-overlay/` on macOS and in
+`%LOCALAPPDATA%\inspiring-overlay\logs\` on Windows. Each line is a JSON object with a `timestamp`
+and an `event`. The file is rolled over at 5 MB; the 5 most recent rolled files are kept beside it
+as `inspiring-overlay.log.1` (newest) to `inspiring-overlay.log.5`.
+
 ## Development flow
 
 Requirements are written in **EARS** syntax to guide which feature to work on and to generate
