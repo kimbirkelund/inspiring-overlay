@@ -17,6 +17,12 @@
   -UnitFilter narrows both unit runners to tests whose name matches any of the given
   values; a filter that matches no test in either runner fails.
 
+  -Scope narrows the unit tier and lint by whether the result depends on the OS:
+    Portable     everything but the app crate's tests and clippy; needs no Tauri
+                 system libraries
+    Platform     only the app crate's tests, or only clippy
+    All          both (default)
+
   Install (-DoInstall) installs the npm dependencies and shows the Rust toolchain.
   Build (-DoBuild) builds the frontend and the app. -Configuration release builds
   through the Tauri CLI; only that build is stamped with -Version.
@@ -50,6 +56,7 @@
   ./build.ps1 -DoTest -Kinds Operator      # attended scenarios; needs a human at the terminal
   ./build.ps1 -DoLint            # check only (fails on violations)
   ./build.ps1 -DoLint -Fix       # auto-format in place
+  ./build.ps1 -DoLint -Scope Platform      # clippy only
   ./build.ps1 -DoPackage -Version 1.2.3
   ./build.ps1 -DoPrepareRelease            # cut a release candidate (minor bump)
   ./build.ps1 -DoPrepareRelease -Major     # cut a release candidate (major bump)
@@ -83,6 +90,11 @@ param(
 
   [Parameter(ParameterSetName = 'Lint')]
   [switch]$Fix,
+
+  [Parameter(ParameterSetName = 'Test')]
+  [Parameter(ParameterSetName = 'Lint')]
+  [ValidateSet('All', 'Portable', 'Platform')]
+  [string]$Scope = 'All',
 
   [Parameter(ParameterSetName = 'PrepareRelease')]
   [switch]$Major,
@@ -266,15 +278,36 @@ function Invoke-TauriBuild([string[]]$argv, [string]$AppVersion)
   }
 }
 
+function Get-CargoTestCount($output)
+{
+  $count = 0
+  foreach ($match in ($output | Select-String -Pattern '^test result: \w+\. (\d+) passed; (\d+) failed'))
+  {
+    $count += [int]$match.Matches[0].Groups[1].Value + [int]$match.Matches[0].Groups[2].Value
+  }
+  $count
+}
+
 # Runs cargo test, then vitest. A filtered run must execute at least one test across the two.
-function Invoke-UnitTest([string[]]$filters)
+function Invoke-UnitTest([string[]]$filters, [string]$TestScope)
 {
   Install-NodeModule
   Initialize-WebOutputFolder
-  $cargoArgs = @('test', '--workspace')
+  $cargoArgs = @('test') + $(switch ($TestScope)
+    {
+      'Portable' { '--workspace', '--exclude', 'inspiring-overlay' }
+      'Platform' { '--package', 'inspiring-overlay' }
+      default { , '--workspace' }
+    })
   if ($filters) { $cargoArgs += @('--') + $filters }
   & cargo @cargoArgs | Tee-Object -Variable cargoOutput | Out-Host
   if ($LASTEXITCODE -ne 0) { throw "cargo $($cargoArgs -join ' ') exited $LASTEXITCODE" }
+
+  if ($TestScope -eq 'Platform')
+  {
+    if ($filters -and (Get-CargoTestCount $cargoOutput) -eq 0) { throw "No unit test matches: $($filters -join ', ')" }
+    return
+  }
 
   # node directly: the .cmd shim npx uses on Windows would interpret the | in the pattern.
   $vitestArgs = @('node_modules/vitest/vitest.mjs', 'run')
@@ -293,11 +326,7 @@ function Invoke-UnitTest([string[]]$filters)
   }
   finally { Remove-Item -LiteralPath $report -ErrorAction SilentlyContinue }
 
-  $count = $vitest.numPassedTests + $vitest.numFailedTests
-  foreach ($match in ($cargoOutput | Select-String -Pattern '^test result: \w+\. (\d+) passed; (\d+) failed'))
-  {
-    $count += [int]$match.Matches[0].Groups[1].Value + [int]$match.Matches[0].Groups[2].Value
-  }
+  $count = $vitest.numPassedTests + $vitest.numFailedTests + (Get-CargoTestCount $cargoOutput)
   if ($count -eq 0) { throw "No unit test matches: $($filters -join ', ')" }
 }
 
@@ -445,7 +474,7 @@ if ($DoTest)
   if ($selected -contains 'Unit')
   {
     Write-Step 'Unit tier (cargo test, vitest)'
-    Invoke-UnitTest (Split-List $UnitFilter)
+    Invoke-UnitTest -filters (Split-List $UnitFilter) -TestScope $Scope
   }
 
   if ($selected -contains 'Integration')
@@ -539,15 +568,13 @@ if ($DoLint)
       }
     }
   }
-  else
+
+  if (-not $Fix -and $Scope -ne 'Platform')
   {
     Write-Step 'prettier (check docs)'
     Invoke-Checked $prettier ($prettierArgs + @('--check', '.'))
     Write-Step 'cargo fmt (check)'
     Invoke-Checked 'cargo' @('fmt', '--all', '--check')
-    Write-Step 'cargo clippy'
-    Initialize-WebOutputFolder
-    Invoke-Checked 'cargo' @('clippy', '--workspace', '--all-targets', '--', '-D', 'warnings')
     Write-Step 'tsc (type check)'
     Install-NodeModule
     Invoke-Checked 'npx' @('--no-install', 'tsc', '--noEmit')
@@ -574,6 +601,13 @@ if ($DoLint)
       }
       else { Write-Skip 'actionlint (not installed - brew install actionlint)' }
     }
+  }
+
+  if (-not $Fix -and $Scope -ne 'Portable')
+  {
+    Write-Step 'cargo clippy'
+    Initialize-WebOutputFolder
+    Invoke-Checked 'cargo' @('clippy', '--workspace', '--all-targets', '--', '-D', 'warnings')
   }
 }
 

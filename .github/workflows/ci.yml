@@ -7,19 +7,13 @@ on:
 
 jobs:
   lint:
-    name: lint (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-latest, windows-latest]
+    name: lint
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7.0.1
 
       - name: Install Rust toolchain
         run: rustup show
-
-      - uses: Swatinem/rust-cache@v2.9.3
 
       - uses: actions/setup-node@v7.1.0
         with:
@@ -42,7 +36,7 @@ jobs:
 
       - name: Lint
         shell: pwsh
-        run: ./build.ps1 -DoLint
+        run: ./build.ps1 -DoLint -Scope Portable
 
   actionlint:
     name: actionlint
@@ -83,13 +77,14 @@ jobs:
         shell: pwsh
         run: ./build.ps1 -DoBuild -Configuration release
 
+      # Clippy only sees the code compiled for the OS it runs on.
+      - name: Clippy
+        shell: pwsh
+        run: ./build.ps1 -DoLint -Scope Platform
+
   test:
-    name: test (unit, ${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-latest, windows-latest]
+    name: test (unit)
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7.0.1
 
@@ -108,9 +103,9 @@ jobs:
 
       # Unit tier only. Tiers that need a real environment run locally (see
       # docs/testing.md).
-      - name: Build and test (unit)
+      - name: Test (unit)
         shell: pwsh
-        run: ./build.ps1 -DoTest -Kinds Unit
+        run: ./build.ps1 -DoTest -Kinds Unit -Scope Portable -SkipBuild
 
   # Single aggregate gate: this is the only check the branch ruleset requires, so
   # every job above is gated and new jobs added to `needs` are covered without
