@@ -25,8 +25,10 @@
     All          both (default)
 
   Install (-DoInstall) installs the npm dependencies and shows the Rust toolchain.
-  Build (-DoBuild) builds the frontend and the app. -Configuration release builds
-  through the Tauri CLI; only that build is stamped with -Version.
+  Build (-DoBuild) builds the frontend, the app and, on macOS, the acceptance tier's
+  native tools (into build/tools/); so does testing the Acceptance or Operator kind.
+  -Configuration release builds through the Tauri CLI; only that build is stamped
+  with -Version.
   Run (-DoRun) builds (unless -SkipBuild) and starts the app with -RunArgs.
   Package (-DoPackage) writes a zip and its .sha256 to dist/: a universal .app on
   macOS, the .exe on Windows. The Release workflow attaches everything in dist/ to
@@ -260,6 +262,20 @@ function Get-TargetFolder
   if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { Join-Path $PSScriptRoot 'target' }
 }
 
+function Build-AcceptanceTool
+{
+  if (-not $IsMacOS) { return }
+  $folder = Join-Path $PSScriptRoot 'build/tools'
+  New-Item -ItemType Directory -Force -Path $folder | Out-Null
+  foreach ($source in Get-ChildItem -Path (Join-Path $PSScriptRoot 'acceptance/tools/macos') -Filter *.swift -File)
+  {
+    $tool = Join-Path $folder $source.BaseName
+    if ((Test-Path -LiteralPath $tool) -and (Get-Item -LiteralPath $tool).LastWriteTimeUtc -ge $source.LastWriteTimeUtc) { continue }
+    Write-Step "swiftc $($source.Name)"
+    Invoke-Checked 'swiftc' @('-O', '-o', $tool, $source.FullName)
+  }
+}
+
 function Invoke-TauriBuild([string[]]$argv, [string]$AppVersion)
 {
   $configFile = $null
@@ -478,6 +494,7 @@ if ($needBuild)
     Invoke-Checked 'npm' @('run', 'build')
     Invoke-Checked 'cargo' @('build', '--workspace')
   }
+  if ($DoBuild -or ($DoTest -and ($selected -contains 'Acceptance' -or $selected -contains 'Operator'))) { Build-AcceptanceTool }
 }
 
 if ($DoTest)
