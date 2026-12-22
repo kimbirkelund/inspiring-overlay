@@ -80,7 +80,7 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      # Gate the release on the unit tier, the same tier CI runs.
+      # Gate the release on the unit tier, the same tier CI requires.
       - name: Unit tests
         shell: pwsh
         run: ./build.ps1 -DoTest -Kinds Unit

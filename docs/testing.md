@@ -27,9 +27,11 @@ acceptance tier.
 ## Gating
 
 Tiers that need a real environment are environment-dependent. An integration test that cannot run
-fails and says what it needs; it never skips or passes. CI runs the unit tier only: the app crate's
-own tests on macOS and Windows, next to the release build and clippy, and everything else on Linux,
-since it does not depend on the OS.
+fails and says what it needs; it never skips or passes. CI requires the unit tier only: the app
+crate's own tests on macOS and Windows, next to the release build and clippy, and everything else on
+Linux, since it does not depend on the OS. It also runs the acceptance tier on Windows, but a
+failure there does not block a merge. The tier does not run on macOS in CI, because hosted runners
+cannot grant the permissions it needs. The integration tier runs locally only.
 
 ## Integration tests
 
