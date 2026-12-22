@@ -1,10 +1,10 @@
 name: Release
 
-# Build the release artifacts and publish them to a GitHub Release. Triggered by
-# pushing a release tag like `release/v1.2.3` (final release) or pushing an `rc/*`
-# branch (prerelease). The version is computed by nbgv from git state (version.json
-# + git height), not parsed from the ref. Everything `build.ps1 -DoPackage` writes
-# to dist/ is attached to the release.
+# Build the release artifacts, publish them to a GitHub Release and update the scoop
+# bucket. Triggered by pushing a release tag like `release/v1.2.3` (final release) or
+# pushing an `rc/*` branch (prerelease). The version is computed by nbgv from git state
+# (version.json + git height), not parsed from the ref. Everything `build.ps1
+# -DoPackage` writes to dist/ is attached to the release.
 on:
   push:
     tags:
@@ -13,13 +13,16 @@ on:
       - 'rc/**'
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
-  release:
-    name: release
-    # TODO: pick the runner and toolchain setup the project's stack needs.
+  version:
+    name: version
     runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.NpmPackageVersion }}
+      tag: ${{ steps.meta.outputs.tag }}
+      prerelease: ${{ steps.meta.outputs.prerelease }}
     steps:
       - uses: actions/checkout@v7.0.1
         with:
@@ -56,6 +59,27 @@ jobs:
             echo "prerelease=$prerelease"
           } >> "$GITHUB_OUTPUT"
 
+  build:
+    name: build (${{ matrix.os }})
+    needs: version
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v7.0.1
+
+      - name: Install Rust toolchain
+        run: rustup show
+
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version: 24.22.3
+
+      - name: Install dependencies
+        run: npm ci
+
       # Gate the release on the unit tier, the same tier CI runs.
       - name: Unit tests
         shell: pwsh
@@ -63,7 +87,44 @@ jobs:
 
       - name: Package
         shell: pwsh
-        run: ./build.ps1 -DoPackage -Version "${{ steps.v.outputs.NpmPackageVersion }}"
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: ./build.ps1 -DoPackage -Version $env:VERSION
+
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: dist-${{ matrix.os }}
+          path: dist/
+          if-no-files-found: error
+
+  # A single job creates the release, so the build jobs cannot race to create it.
+  publish:
+    name: publish
+    needs: [version, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Require PAT_RELEASE
+        env:
+          PAT_RELEASE: ${{ secrets.PAT_RELEASE }}
+        run: |
+          if [ -z "$PAT_RELEASE" ]; then
+            echo "::error::PAT_RELEASE secret is not set; it is required to push the scoop manifest." >&2
+            exit 1
+          fi
+
+      - uses: actions/checkout@v7.0.1
+        with:
+          # The release notes diff against earlier tags.
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          pattern: dist-*
+          path: dist
+          merge-multiple: true
 
       # PR-based changelog. For a FINAL release we diff against the latest
       # NON-prerelease tag (skipping the rc betas), which action-gh-release's
@@ -74,8 +135,8 @@ jobs:
         id: notes
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ steps.meta.outputs.tag }}
-          PRERELEASE: ${{ steps.meta.outputs.prerelease }}
+          TAG: ${{ needs.version.outputs.tag }}
+          PRERELEASE: ${{ needs.version.outputs.prerelease }}
         run: |
           args=(-f tag_name="$TAG" -f target_commitish="$GITHUB_SHA")
           if [ "$PRERELEASE" = "false" ]; then
@@ -90,10 +151,52 @@ jobs:
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v3.0.5
         with:
-          tag_name: ${{ steps.meta.outputs.tag }}
+          tag_name: ${{ needs.version.outputs.tag }}
           # For an rc push the tag doesn't exist yet; without this the API creates it
           # on the default branch (main). Pin it to the commit that triggered the run.
           target_commitish: ${{ github.sha }}
-          prerelease: ${{ steps.meta.outputs.prerelease }}
+          prerelease: ${{ needs.version.outputs.prerelease }}
           body_path: ${{ steps.notes.outputs.path }}
           files: dist/*
+
+      - name: Update scoop bucket
+        env:
+          PAT_RELEASE: ${{ secrets.PAT_RELEASE }}
+          VERSION: ${{ needs.version.outputs.version }}
+          TAG: ${{ needs.version.outputs.tag }}
+          PRERELEASE: ${{ needs.version.outputs.prerelease }}
+        run: |
+          zip="inspiring-overlay-$VERSION-windows-x64.zip"
+          read -r hash _ < "dist/$zip.sha256"
+          if [[ ! "$hash" =~ ^[0-9a-f]{64}$ ]]; then
+            echo "::error::dist/$zip.sha256 does not start with a SHA-256 hash." >&2
+            exit 1
+          fi
+
+          name=inspiring-overlay
+          if [ "$PRERELEASE" = "true" ]; then name=inspiring-overlay-beta; fi
+
+          bucket="$RUNNER_TEMP/scoop-bucket"
+          git clone --depth 1 --branch main https://github.com/kimbirkelund/scoop-bucket.git "$bucket"
+          mkdir -p "$bucket/bucket"
+          jq \
+            --arg version "$VERSION" \
+            --arg url "https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/$zip" \
+            --arg hash "$hash" \
+            '.version = $version | .architecture."64bit" += {url: $url, hash: $hash}' \
+            packaging/scoop/inspiring-overlay.json > "$bucket/bucket/$name.json"
+
+          cd "$bucket"
+          git add "bucket/$name.json"
+          if git diff --cached --quiet; then
+            echo "bucket/$name.json is already up to date."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "chore: update $name to $VERSION"
+          # git runs the helper itself, so the token stays out of arguments and git config.
+          # shellcheck disable=SC2016
+          git -c credential.helper= \
+            -c credential.helper='!f() { echo username=x-access-token; echo "password=$PAT_RELEASE"; }; f' \
+            push origin HEAD:main
