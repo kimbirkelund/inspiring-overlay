@@ -10,7 +10,7 @@ unit-tested rather than only exercised end-to-end.
 | Tier            | Tool                                                           | Environment                       | Owns                                                                 | Lives in                                                               |
 | --------------- | -------------------------------------------------------------- | --------------------------------- | -------------------------------------------------------------------- | ---------------------------------------------------------------------- |
 | **Unit**        | `cargo test` (Rust), [vitest](https://vitest.dev) (TypeScript) | fast, isolated, no external deps  | Pure logic — parsing, models, rules, formatting                      | Beside the code: Rust test modules, `src/**/*.test.ts`                 |
-| **Integration** | TODO                                                           | the real external environment     | The adapters against the real thing they wrap                        | TODO                                                                   |
+| **Integration** | `cargo test -- --ignored` (Rust)                               | the real desktop session          | The adapters against the real thing they wrap                        | `src-tauri/tests/`, marked `#[ignore = "integration"]`                 |
 | **Acceptance**  | [cucumber-js](https://github.com/cucumber/cucumber-js)         | the built app, run as a black box | End-to-end behavior: set up a situation, use the app, assert outcome | `docs/features/**/acceptance/*.feature` + steps in `acceptance/steps/` |
 
 ## The boundary, in one line
@@ -26,10 +26,26 @@ acceptance tier.
 
 ## Gating
 
-Tiers that need a real environment are environment-dependent: `build.ps1` preflights what they need
-and skips them with a clear message when it is absent, rather than reporting false failures. CI runs
-the unit tier only: the app crate's own tests on macOS and Windows, next to the release build and
-clippy, and everything else on Linux, since it does not depend on the OS.
+Tiers that need a real environment are environment-dependent. An integration test that cannot run
+fails and says what it needs; it never skips or passes. CI runs the unit tier only: the app crate's
+own tests on macOS and Windows, next to the release build and clippy, and everything else on Linux,
+since it does not depend on the OS.
+
+## Integration tests
+
+They need an unlocked desktop session, and no other running instance of the app: quit your own
+first. On macOS, the terminal they run from needs the Input Monitoring permission (System Settings >
+Privacy & Security). They start the app with its files in a temporary folder, stop only the instance
+they started, and send no key presses or clicks.
+
+You can keep working while they run, but your input can hide the overlay or switch apps in the
+middle of a test. A test that sees this happen together with input starts over, up to five times,
+then fails. The app itself coming to the foreground is always a failure.
+
+On macOS, the tests do not read the overlay window's own non-activating style, because another
+process cannot see it. Two checks stand in for it: that the app as a whole is one that stays in the
+background, and that showing the overlay keeps the foreground app. On Windows, the window's style is
+read directly.
 
 ## Attended (@operator) scenarios
 
@@ -74,4 +90,5 @@ are excluded from the acceptance run via `tags` in `cucumber.mjs`.
 
 To run less than a whole tier, pass `-UnitFilter` or `-IntegrationFilter` (one or more test filter
 names) and `-AcceptancePaths` (one or more feature files or directories). Each, when given, replaces
-that tier's default suites or feature paths; omitting them runs the defaults.
+that tier's default suites or feature paths; omitting them runs the defaults. A test filter that
+matches nothing fails.
