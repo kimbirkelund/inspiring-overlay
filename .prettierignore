@@ -8,3 +8,9 @@ dist/
 *.feature
 # version.json is written and formatted by nbgv, not us.
 version.json
+
+# Rust and frontend build output
+target/
+build/
+src-tauri/gen/
+Cargo.lock

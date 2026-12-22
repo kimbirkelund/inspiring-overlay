@@ -7,11 +7,11 @@ unit-tested rather than only exercised end-to-end.
 
 ## The tiers
 
-| Tier            | Tool                                                   | Environment                       | Owns                                                                 | Lives in                                                               |
-| --------------- | ------------------------------------------------------ | --------------------------------- | -------------------------------------------------------------------- | ---------------------------------------------------------------------- |
-| **Unit**        | TODO                                                   | fast, isolated, no external deps  | Pure logic — parsing, models, rules, formatting                      | TODO                                                                   |
-| **Integration** | TODO                                                   | the real external environment     | The adapters against the real thing they wrap                        | TODO                                                                   |
-| **Acceptance**  | [cucumber-js](https://github.com/cucumber/cucumber-js) | the built app, run as a black box | End-to-end behavior: set up a situation, use the app, assert outcome | `docs/features/**/acceptance/*.feature` + steps in `acceptance/steps/` |
+| Tier            | Tool                                                           | Environment                       | Owns                                                                 | Lives in                                                               |
+| --------------- | -------------------------------------------------------------- | --------------------------------- | -------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| **Unit**        | `cargo test` (Rust), [vitest](https://vitest.dev) (TypeScript) | fast, isolated, no external deps  | Pure logic — parsing, models, rules, formatting                      | Beside the code: Rust test modules, `src/**/*.test.ts`                 |
+| **Integration** | TODO                                                           | the real external environment     | The adapters against the real thing they wrap                        | TODO                                                                   |
+| **Acceptance**  | [cucumber-js](https://github.com/cucumber/cucumber-js)         | the built app, run as a black box | End-to-end behavior: set up a situation, use the app, assert outcome | `docs/features/**/acceptance/*.feature` + steps in `acceptance/steps/` |
 
 ## The boundary, in one line
 
@@ -28,7 +28,9 @@ acceptance tier.
 
 Tiers that need a real environment are environment-dependent: `build.ps1` preflights what they need
 and skips them with a clear message when it is absent, rather than reporting false failures. CI runs
-the unit tier only.
+the unit tier only, on Linux and without the app crate's own tests, since the rest does not depend
+on the OS. The release build and clippy run on macOS and Windows. Unit tests added to the app crate
+need a CI step on those two (`./build.ps1 -DoTest -Kinds Unit -Scope Platform`).
 
 ## Attended (@operator) scenarios
 

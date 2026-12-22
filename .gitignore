@@ -9,3 +9,8 @@ node_modules/
 
 # logs / scratch
 *.log
+
+# Rust and frontend build output
+target/
+build/
+src-tauri/gen/

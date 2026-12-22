@@ -1,0 +1,13 @@
+{
+  "version": "",
+  "description": "Shows a slide of your own markdown notes in a translucent overlay when you unlock your session",
+  "homepage": "https://github.com/kimbirkelund/inspiring-overlay",
+  "architecture": {
+    "64bit": {
+      "url": "",
+      "hash": ""
+    }
+  },
+  "bin": "inspiring-overlay.exe",
+  "shortcuts": [["inspiring-overlay.exe", "Inspiring Overlay"]]
+}
