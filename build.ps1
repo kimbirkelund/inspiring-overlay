@@ -6,7 +6,7 @@
 .DESCRIPTION
   The three test tiers (see docs/testing.md) are selected with -Kinds:
     Unit         fast, isolated logic tests (cargo test, then vitest)
-    Integration  adapters against the real external environment (not configured yet)
+    Integration  adapters against the real desktop session (cargo test -- --ignored)
     Acceptance   cucumber-js driving the built app as a black box
   Narrow a tier with -UnitFilter / -IntegrationFilter (test filter names) and
   -AcceptancePaths (feature files or directories passed to cucumber-js). Each, when
@@ -15,7 +15,8 @@
   prompts a human at the terminal, so it is never part of All.
 
   -UnitFilter narrows both unit runners to tests whose name matches any of the given
-  values; a filter that matches no test in either runner fails.
+  values; a filter that matches no test in either runner fails. So does an
+  -IntegrationFilter that matches no integration test.
 
   -Scope narrows the unit tier and lint by whether the result depends on the OS:
     Portable     everything but the app crate's tests and clippy; needs no Tauri
@@ -330,6 +331,16 @@ function Invoke-UnitTest([string[]]$filters, [string]$TestScope)
   if ($count -eq 0) { throw "No unit test matches: $($filters -join ', ')" }
 }
 
+# Runs one test at a time: they share the desktop.
+function Invoke-IntegrationTest([string[]]$filters)
+{
+  Initialize-WebOutputFolder
+  $cargoArgs = @('test', '--workspace', '--', '--ignored', '--test-threads=1') + $filters
+  & cargo @cargoArgs | Tee-Object -Variable cargoOutput | Out-Host
+  if ($LASTEXITCODE -ne 0) { throw "cargo $($cargoArgs -join ' ') exited $LASTEXITCODE" }
+  if ((Get-CargoTestCount $cargoOutput) -eq 0) { throw "No integration test matches: $($filters -join ', ')" }
+}
+
 # --- release orchestration helpers (-DoPrepareRelease / -DoFinalizeRelease) ---
 
 function Confirm-GhReady
@@ -479,10 +490,8 @@ if ($DoTest)
 
   if ($selected -contains 'Integration')
   {
-    # TODO: run the integration suites, narrowed to $IntegrationFilter when given. Skip
-    # (not fail) with a clear message when the environment they need is unavailable.
-    $integrationFilters = Split-List $IntegrationFilter
-    Write-Skip "Integration tier (not configured) $($integrationFilters -join ', ')"
+    Write-Step 'Integration tier (cargo test, real desktop session)'
+    Invoke-IntegrationTest -filters (Split-List $IntegrationFilter)
   }
 
   if ($selected -contains 'Acceptance')

@@ -1,3 +1,9 @@
+pub mod cli;
+pub mod events;
+pub mod geometry;
+pub mod paths;
+pub mod state;
+
 pub fn window_title() -> &'static str {
     "Inspiring Overlay"
 }

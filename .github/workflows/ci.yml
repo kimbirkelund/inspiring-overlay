@@ -82,6 +82,12 @@ jobs:
         shell: pwsh
         run: ./build.ps1 -DoLint -Scope Platform
 
+      # The app crate only compiles on the OSes it targets. SkipBuild: the release
+      # build above already produced the web output it embeds.
+      - name: Test (unit, app crate)
+        shell: pwsh
+        run: ./build.ps1 -DoTest -Kinds Unit -Scope Platform -SkipBuild
+
   test:
     name: test (unit)
     runs-on: ubuntu-latest

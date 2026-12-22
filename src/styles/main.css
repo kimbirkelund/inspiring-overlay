@@ -1,10 +1,52 @@
 :root {
-  color-scheme: light dark;
   font-family: system-ui, sans-serif;
   line-height: 1.5;
 }
 
+html,
 body {
   margin: 0;
-  padding: 2rem;
+  overflow: hidden;
+  background: transparent;
+}
+
+/* Sized by its content alone, never by the window, which is sized from it. */
+#slide {
+  position: absolute;
+  top: 0;
+  left: 0;
+  box-sizing: border-box;
+  width: max-content;
+  max-width: 40rem;
+  padding: 1.5rem 2rem;
+  border-radius: 1rem;
+  background: rgb(255 255 255 / 85%);
+  color: #1c1c28;
+  transform-origin: top left;
+  opacity: 0;
+  transition: opacity 0.25s ease;
+}
+
+#slide.visible {
+  opacity: 1;
+  transition-duration: 0.4s;
+}
+
+#slide > :first-child {
+  margin-top: 0;
+}
+
+#slide > :last-child {
+  margin-bottom: 0;
+}
+
+#slide img {
+  max-width: 100%;
+}
+
+@media (prefers-color-scheme: dark) {
+  #slide {
+    background: rgb(28 28 40 / 85%);
+    color: #f2f2f7;
+  }
 }
