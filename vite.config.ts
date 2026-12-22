@@ -7,6 +7,6 @@ export default defineConfig({
     emptyOutDir: true
   },
   test: {
-    include: ['src/**/*.test.ts']
+    include: ['src/**/*.test.ts', 'acceptance/lib/**/*.test.mjs']
   }
 })

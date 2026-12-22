@@ -13,6 +13,8 @@
   given, replaces that tier's default suites or feature paths.
   Operator runs the attended @operator scenarios (cucumber-js -p operator); it
   prompts a human at the terminal, so it is never part of All.
+  Acceptance and Operator refuse to run while inspiring-overlay is running. On macOS,
+  Acceptance is skipped when a permission it needs is missing.
 
   -UnitFilter narrows both unit runners to tests whose name matches any of the given
   values; a filter that matches no test in either runner fails. So does an
@@ -28,7 +30,8 @@
   Build (-DoBuild) builds the frontend, the app and, on macOS, the acceptance tier's
   native tools (into build/tools/); so does testing the Acceptance or Operator kind.
   -Configuration release builds through the Tauri CLI; only that build is stamped
-  with -Version.
+  with -Version. On macOS, both sign the app with the keychain identity named by the
+  environment variable INSPIRING_OVERLAY_SIGN_IDENTITY, if it is set.
   Run (-DoRun) builds (unless -SkipBuild) and starts the app with -RunArgs.
   Package (-DoPackage) writes a zip and its .sha256 to dist/: a universal .app on
   macOS, the .exe on Windows. The Release workflow attaches everything in dist/ to
@@ -276,6 +279,36 @@ function Build-AcceptanceTool
   }
 }
 
+function Get-AppBinary
+{
+  $name = if ($IsWindows) { 'inspiring-overlay.exe' } else { 'inspiring-overlay' }
+  Join-Path (Get-TargetFolder) "$Configuration/$name"
+}
+
+# cargo signs ad hoc, which gives every build a new identity to the macOS privacy settings.
+function Add-AppSignature
+{
+  if (-not $IsMacOS -or -not $env:INSPIRING_OVERLAY_SIGN_IDENTITY) { return }
+  Write-Step "codesign as $env:INSPIRING_OVERLAY_SIGN_IDENTITY"
+  $identifier = (Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot 'src-tauri/tauri.conf.json') | ConvertFrom-Json).identifier
+  Invoke-Checked 'codesign' @('--force', '--sign', $env:INSPIRING_OVERLAY_SIGN_IDENTITY, '--identifier', $identifier, (Get-AppBinary))
+}
+
+function Confirm-NoRunningApp
+{
+  $running = @(Get-Process -Name 'inspiring-overlay' -ErrorAction SilentlyContinue)
+  if ($running) { throw "inspiring-overlay is running (process $($running.Id -join ', ')). Quit it and rerun: only one instance can run at a time." }
+}
+
+# Says what the user has to grant before the acceptance tier can run, or nothing when it can.
+function Get-MissingGrant
+{
+  if (-not $IsMacOS) { return }
+  $missing = & node 'acceptance/lib/preflight.mjs'
+  if ($LASTEXITCODE -ne 0) { throw "The acceptance preflight exited $LASTEXITCODE" }
+  $missing
+}
+
 function Invoke-TauriBuild([string[]]$argv, [string]$AppVersion)
 {
   $configFile = $null
@@ -494,6 +527,7 @@ if ($needBuild)
     Invoke-Checked 'npm' @('run', 'build')
     Invoke-Checked 'cargo' @('build', '--workspace')
   }
+  Add-AppSignature
   if ($DoBuild -or ($DoTest -and ($selected -contains 'Acceptance' -or $selected -contains 'Operator'))) { Build-AcceptanceTool }
 }
 
@@ -515,8 +549,12 @@ if ($DoTest)
   {
     Write-Step 'Acceptance tier (cucumber-js, black-box)'
     Install-NodeModule
+    Confirm-NoRunningApp
+    $env:ACCEPTANCE_APP = Get-AppBinary
     $acceptancePaths = Split-List $AcceptancePaths
-    if ($acceptancePaths.Count -gt 0)
+    $missingGrant = Get-MissingGrant
+    if ($missingGrant) { Write-Skip "acceptance tier: $missingGrant" }
+    elseif ($acceptancePaths.Count -gt 0)
     {
       # cucumber-js merges CLI paths with the config's paths, so narrowing needs a config override.
       $baseConfig = ConvertTo-Json -InputObject ([uri]::new("file://$((Resolve-Path 'cucumber.mjs').Path)")).AbsoluteUri -Compress
@@ -533,6 +571,8 @@ if ($DoTest)
   {
     Write-Step 'Operator tier (cucumber-js -p operator, attended)'
     Install-NodeModule
+    Confirm-NoRunningApp
+    $env:ACCEPTANCE_APP = Get-AppBinary
     Invoke-Checked 'npx' @('cucumber-js', '-p', 'operator')
   }
 }
@@ -639,8 +679,7 @@ if ($DoLint)
 
 if ($DoRun)
 {
-  $name = if ($IsWindows) { 'inspiring-overlay.exe' } else { 'inspiring-overlay' }
-  $binary = Join-Path (Get-TargetFolder) "$Configuration/$name"
+  $binary = Get-AppBinary
   Write-Step "Run $binary $($RunArgs -join ' ')"
   # Piping makes PowerShell wait for a Windows GUI-subsystem binary and set $LASTEXITCODE.
   & $binary @RunArgs | Out-Host
