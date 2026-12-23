@@ -16,10 +16,10 @@ slide.innerHTML = renderMarkdown(source)
 
 const fader = createFader({
   setVisible: (visible) => slide.classList.toggle('visible', visible),
-  isOpaque: () => Number(getComputedStyle(slide).opacity) === 1,
-  isTransparent: () => Number(getComputedStyle(slide).opacity) === 0,
-  onFadedIn: () => void invoke('fade_in_done'),
-  onFadedOut: () => void invoke('fade_out_done')
+  opacity: () => Number(getComputedStyle(slide).opacity),
+  onNextFrame: (callback) => void requestAnimationFrame(callback),
+  onFadedIn: (opacities) => void invoke('fade_in_done', { opacities }),
+  onFadedOut: (opacities) => void invoke('fade_out_done', { opacities })
 })
 slide.addEventListener('transitionend', (event) => {
   if (event.target === slide && event.propertyName === 'opacity') fader.transitionEnded()

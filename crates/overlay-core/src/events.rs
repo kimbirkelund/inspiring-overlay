@@ -27,6 +27,12 @@ pub enum Event {
     AppStarted,
     #[serde(rename = "overlay.shown")]
     OverlayShown { window: u64, frame: Rect },
+    /// Sampled during the fade, from its start to its end. Not logged for a fade-in cut short by a
+    /// hide.
+    #[serde(rename = "overlay.faded_in")]
+    OverlayFadedIn { opacities: Vec<f64> },
+    #[serde(rename = "overlay.faded_out")]
+    OverlayFadedOut { opacities: Vec<f64> },
     #[serde(rename = "overlay.hidden")]
     OverlayHidden { reason: HideReason },
     #[serde(rename = "trigger.ignored")]
@@ -68,6 +74,18 @@ mod tests {
                 Event::OverlayShown { window: 42, frame },
                 json!({"event": "overlay.shown", "window": 42,
                     "frame": {"x": 0.0, "y": 1.0, "width": 2.0, "height": 3.0}}),
+            ),
+            (
+                Event::OverlayFadedIn {
+                    opacities: vec![0.0, 0.5, 1.0],
+                },
+                json!({"event": "overlay.faded_in", "opacities": [0.0, 0.5, 1.0]}),
+            ),
+            (
+                Event::OverlayFadedOut {
+                    opacities: vec![0.5, 0.0],
+                },
+                json!({"event": "overlay.faded_out", "opacities": [0.5, 0.0]}),
             ),
             (
                 Event::OverlayHidden {

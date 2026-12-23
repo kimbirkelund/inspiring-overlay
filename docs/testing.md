@@ -7,11 +7,11 @@ unit-tested rather than only exercised end-to-end.
 
 ## The tiers
 
-| Tier            | Tool                                                           | Environment                       | Owns                                                                 | Lives in                                                               |
-| --------------- | -------------------------------------------------------------- | --------------------------------- | -------------------------------------------------------------------- | ---------------------------------------------------------------------- |
-| **Unit**        | `cargo test` (Rust), [vitest](https://vitest.dev) (TypeScript) | fast, isolated, no external deps  | Pure logic — parsing, models, rules, formatting                      | Beside the code: Rust test modules, `src/**/*.test.ts`                 |
-| **Integration** | `cargo test -- --ignored` (Rust)                               | the real desktop session          | The adapters against the real thing they wrap                        | `src-tauri/tests/`, marked `#[ignore = "integration"]`                 |
-| **Acceptance**  | [cucumber-js](https://github.com/cucumber/cucumber-js)         | the built app, run as a black box | End-to-end behavior: set up a situation, use the app, assert outcome | `docs/features/**/acceptance/*.feature` + steps in `acceptance/steps/` |
+| Tier            | Tool                                                           | Environment                       | Owns                                                                 | Lives in                                                                               |
+| --------------- | -------------------------------------------------------------- | --------------------------------- | -------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| **Unit**        | `cargo test` (Rust), [vitest](https://vitest.dev) (TypeScript) | fast, isolated, no external deps  | Pure logic — parsing, models, rules, formatting                      | Beside the code: Rust test modules, `src/**/*.test.ts`, `acceptance/lib/**/*.test.mjs` |
+| **Integration** | `cargo test -- --ignored` (Rust)                               | the real desktop session          | The adapters against the real thing they wrap                        | `src-tauri/tests/`, marked `#[ignore = "integration"]`                                 |
+| **Acceptance**  | [cucumber-js](https://github.com/cucumber/cucumber-js)         | the built app, run as a black box | End-to-end behavior: set up a situation, use the app, assert outcome | `docs/features/**/acceptance/*.feature` + steps in `acceptance/steps/`                 |
 
 ## The boundary, in one line
 
@@ -27,9 +27,11 @@ acceptance tier.
 ## Gating
 
 Tiers that need a real environment are environment-dependent. An integration test that cannot run
-fails and says what it needs; it never skips or passes. CI runs the unit tier only: the app crate's
-own tests on macOS and Windows, next to the release build and clippy, and everything else on Linux,
-since it does not depend on the OS.
+fails and says what it needs; it never skips or passes. CI requires the unit tier only: the app
+crate's own tests on macOS and Windows, next to the release build and clippy, and everything else on
+Linux, since it does not depend on the OS. It also runs the acceptance tier on Windows, but a
+failure there does not block a merge. The tier does not run on macOS in CI, because hosted runners
+cannot grant the permissions it needs. The integration tier runs locally only.
 
 ## Integration tests
 
@@ -47,6 +49,54 @@ process cannot see it. Two checks stand in for it: that the app as a whole is on
 background, and that showing the overlay keeps the foreground app. On Windows, the window's style is
 read directly.
 
+## Acceptance tests
+
+Each scenario starts the built app with its files in a temporary folder of its own and stops it
+afterwards, also when the run fails or is interrupted. The app is observed through its log and
+through what the system says about its window. A scenario that needs input opens a window of its
+own, which records the key presses and clicks it receives. Input is only sent while that window is
+frontmost, so leave the desktop alone during a run: a scenario fails rather than type into your app.
+
+The tier needs an unlocked desktop session. It refuses to run while another instance of the app is
+running: quit your own first.
+
+### Permissions on macOS
+
+Two permissions are needed under System Settings > Privacy & Security, both for the **terminal app**
+that you start the run from:
+
+- **Input Monitoring**, for the app to notice key presses;
+- **Accessibility**, for the tests to send key presses and clicks.
+
+macOS holds the terminal responsible for the programs started from it, so granting them to the app
+or to a test helper has no effect on a run. Under a terminal multiplexer, it is the terminal app
+that the multiplexer was first started from. When one is missing, the tier is skipped with a message
+that names it. Nothing ever prompts for a permission. Restart the terminal app after granting one;
+during the attended scenario that turns both off and on, do so once the run has ended.
+
+### Signing development builds
+
+The tests do not need this, because they use the terminal's permissions. It matters when you run a
+development build that macOS holds responsible for itself, such as one started at login. The
+permission is then the app's own and tied to its signature. An unsigned build has a new signature
+after every change, so it loses the permission. Signing every build with the same certificate keeps
+it.
+
+To create a certificate once:
+
+1. In Keychain Access, choose Keychain Access > Certificate Assistant > Create a Certificate.
+2. Enter a name, such as `Inspiring Overlay Dev`, and choose the identity type Self Signed Root and
+   the certificate type Code Signing.
+
+Then name it in the environment when you build:
+
+```sh
+INSPIRING_OVERLAY_SIGN_IDENTITY="Inspiring Overlay Dev" ./build.ps1 -DoBuild
+```
+
+macOS may ask to let `codesign` use the key. The build fails if the certificate cannot be used.
+Without the variable, builds are not signed with a certificate.
+
 ## Attended (@operator) scenarios
 
 **Last resort only, and only after checking with the human.** An attended scenario trades away
@@ -60,7 +110,8 @@ than dropping the requirement. Conventions:
 - Tag `@operator`; exclude from the default/CI run. cucumber-js ANDs config `tags` with CLI
   `--tags`, so expose a named profile instead of a tag flag: run with
   `./build.ps1 -DoTest -Kinds Operator`, which wraps `npx cucumber-js -p operator`.
-- Block for real: read `/dev/tty` synchronously, not `process.stdin` (cucumber detaches it).
+- Block for real: read `/dev/tty` (`CONIN$` on Windows) synchronously, not `process.stdin` (cucumber
+  detaches it).
 - Set `timeout: -1` on the attended step/hook — the human wait exceeds the 5s cap.
 - Verify the substituted precondition by ground truth, looping until it agrees. Do not guess the
   environment (`TERM_PROGRAM` / ppid are unreliable under multiplexers and reparenting).

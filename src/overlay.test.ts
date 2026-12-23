@@ -4,7 +4,8 @@ import {
   createSizeReporter,
   fadeInTimeoutMs,
   fadeOutTimeoutMs,
-  fitScale
+  fitScale,
+  maxOpacities
 } from './overlay'
 
 describe('fitScale', () => {
@@ -42,27 +43,32 @@ describe('createSizeReporter', () => {
 // ROV-10
 describe('createFader', () => {
   let visible: boolean
-  let transparent: boolean
-  let opaque: boolean
+  let opacity: number
+  let frames: (() => void)[]
   const done = vi.fn()
   const fadedIn = vi.fn()
 
   const fader = () =>
     createFader({
       setVisible: (value) => (visible = value),
-      isOpaque: () => opaque,
-      isTransparent: () => transparent,
+      opacity: () => opacity,
+      onNextFrame: (callback) => frames.push(callback),
       onFadedIn: fadedIn,
       onFadedOut: done
     })
+
+  function frame(value: number) {
+    opacity = value
+    for (const callback of frames.splice(0)) callback()
+  }
 
   beforeEach(() => {
     vi.useFakeTimers()
     done.mockClear()
     fadedIn.mockClear()
-    opaque = false
     visible = false
-    transparent = false
+    opacity = 0.5
+    frames = []
   })
 
   afterEach(() => {
@@ -78,7 +84,7 @@ describe('createFader', () => {
     expect(visible).toBe(false)
     expect(done).not.toHaveBeenCalled()
 
-    transparent = true
+    opacity = 0
     subject.transitionEnded()
     subject.transitionEnded()
     vi.advanceTimersByTime(fadeOutTimeoutMs)
@@ -96,7 +102,7 @@ describe('createFader', () => {
   })
 
   it('is done at once when already transparent', () => {
-    transparent = true
+    opacity = 0
     const subject = fader()
 
     subject.fadeOut()
@@ -140,7 +146,7 @@ describe('createFader', () => {
     subject.transitionEnded()
     expect(fadedIn).not.toHaveBeenCalled()
 
-    opaque = true
+    opacity = 1
     subject.transitionEnded()
     subject.transitionEnded()
     vi.advanceTimersByTime(fadeInTimeoutMs)
@@ -149,7 +155,7 @@ describe('createFader', () => {
   })
 
   it('reports the fade-in done at once when already opaque', () => {
-    opaque = true
+    opacity = 1
 
     fader().fadeIn()
 
@@ -175,5 +181,58 @@ describe('createFader', () => {
 
     expect(fadedIn).not.toHaveBeenCalled()
     expect(done).toHaveBeenCalledTimes(1)
+  })
+
+  it('reports the opacities of a fade-in from start to end', () => {
+    opacity = 0
+    const subject = fader()
+    subject.fadeIn()
+    frame(0.25)
+    frame(0.87654)
+    opacity = 1
+    subject.transitionEnded()
+    frame(1)
+
+    expect(fadedIn.mock.calls).toEqual([[[0, 0.25, 0.877, 1]]])
+    expect(frames).toEqual([])
+  })
+
+  it('reports a fade-out from the opacity a cut-short fade-in reached', () => {
+    opacity = 0
+    const subject = fader()
+    subject.fadeIn()
+    frame(0.3)
+    opacity = 0.4
+    subject.fadeOut()
+    frame(0.2)
+    opacity = 0
+    subject.transitionEnded()
+
+    expect(fadedIn).not.toHaveBeenCalled()
+    expect(done.mock.calls).toEqual([[[0.4, 0.2, 0]]])
+  })
+
+  it('reports the opacity actually reached when no transition ends', () => {
+    fader().fadeOut()
+    frame(0.45)
+
+    vi.advanceTimersByTime(fadeOutTimeoutMs)
+
+    expect(done.mock.calls).toEqual([[[0.5, 0.45, 0.45]]])
+  })
+
+  it('thins out many opacities evenly, keeping the first and the last', () => {
+    opacity = 0
+    const subject = fader()
+    subject.fadeIn()
+    for (let i = 1; i < 200; i++) frame(i / 200)
+    opacity = 1
+    subject.transitionEnded()
+
+    const opacities: number[] = fadedIn.mock.calls[0][0]
+    expect(opacities).toHaveLength(maxOpacities)
+    expect(opacities[0]).toBe(0)
+    expect(opacities.at(-1)).toBe(1)
+    expect(opacities).toEqual([...new Set(opacities)].sort((a, b) => a - b))
   })
 })

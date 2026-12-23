@@ -107,14 +107,44 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      # Unit tier only. Tiers that need a real environment run locally (see
-      # docs/testing.md).
+      # Unit tier only. The tiers that need a real environment are covered in
+      # docs/testing.md.
       - name: Test (unit)
         shell: pwsh
         run: ./build.ps1 -DoTest -Kinds Unit -Scope Portable -SkipBuild
 
+  # Not in the `needs` of ci-success, and allowed to fail, until it has proven stable.
+  # Windows only: hosted macOS runners cannot grant the permissions the tier needs.
+  acceptance:
+    name: acceptance (windows)
+    runs-on: windows-latest
+    continue-on-error: true
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7.0.1
+
+      - name: Install Rust toolchain
+        run: rustup show
+
+      - uses: Swatinem/rust-cache@v2.9.3
+
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version: 24.22.3
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      # Shorter than the job's timeout: a hang then fails this step, which the job may, while
+      # running into the job's timeout cancels the job.
+      - name: Test (acceptance)
+        timeout-minutes: 20
+        shell: pwsh
+        run: ./build.ps1 -DoTest -Kinds Acceptance
+
   # Single aggregate gate: this is the only check the branch ruleset requires, so
-  # every job above is gated and new jobs added to `needs` are covered without
+  # every job in `needs` is gated and new jobs added to it are covered without
   # touching the ruleset. (GitHub's native "require workflow" rule is org-only.)
   ci-success:
     name: ci-success
