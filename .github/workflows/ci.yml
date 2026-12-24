@@ -17,7 +17,7 @@ jobs:
 
       - uses: actions/setup-node@v7.2.0
         with:
-          node-version: 24.22.3
+          node-version: 24.24.0
           cache: npm
 
       # Installs the pinned prettier, which build.ps1 -DoLint prefers over a global one.
@@ -65,7 +65,7 @@ jobs:
 
       - uses: actions/setup-node@v7.2.0
         with:
-          node-version: 24.22.3
+          node-version: 24.24.0
           cache: npm
 
       - name: Install dependencies
@@ -101,7 +101,7 @@ jobs:
 
       - uses: actions/setup-node@v7.2.0
         with:
-          node-version: 24.22.3
+          node-version: 24.24.0
           cache: npm
 
       - name: Install dependencies
@@ -130,7 +130,7 @@ jobs:
 
       - uses: actions/setup-node@v7.2.0
         with:
-          node-version: 24.22.3
+          node-version: 24.24.0
           cache: npm
 
       - name: Install dependencies
