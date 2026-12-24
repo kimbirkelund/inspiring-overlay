@@ -22,6 +22,6 @@
   },
   "dependencies": {
     "@tauri-apps/api": "2.13.0",
-    "markdown-it": "15.2.0"
+    "markdown-it": "15.2.1"
   }
 }
