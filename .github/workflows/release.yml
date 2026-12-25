@@ -32,7 +32,7 @@ jobs:
       # nbgv runs as a .NET tool; hosted runners don't guarantee a runtime.
       - uses: actions/setup-dotnet@v6.1.0
         with:
-          dotnet-version: 10.0.405
+          dotnet-version: 11.0.101
 
       # Deterministic version from git state (version.json + git height) rather than
       # the tag name. Exposes fields like NpmPackageVersion as step outputs.
