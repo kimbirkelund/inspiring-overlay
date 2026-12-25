@@ -41,10 +41,15 @@ pub fn base_dirs(app: &App) -> Result<BaseDirs> {
     })
 }
 
+// Tauri's handle type comes from the older `windows` crate it depends on.
+fn handle_of(window: &WebviewWindow) -> Result<HWND> {
+    Ok(HWND(window.hwnd()?.0))
+}
+
 pub fn prepare_overlay(window: &WebviewWindow) -> Result<()> {
     // Rewrites the extended style, so it comes first.
     window.set_ignore_cursor_events(true)?;
-    let handle = window.hwnd()?;
+    let handle = handle_of(window)?;
     // SAFETY: the handle belongs to a live window of this process.
     unsafe {
         let style = WINDOW_EX_STYLE(GetWindowLongPtrW(handle, GWL_EXSTYLE) as u32);
@@ -58,7 +63,7 @@ pub fn prepare_overlay(window: &WebviewWindow) -> Result<()> {
 /// it. Callable from any thread, but blocks until the main thread has done it.
 pub fn show_overlay(window: &WebviewWindow, content: Size) -> Result<Shown> {
     on_main_thread(window, move |window| {
-        let handle = window.hwnd()?;
+        let handle = handle_of(window)?;
         let (frame, _) = physical_frame(window, content)?;
         let place = || {
             // SAFETY: the handle belongs to a live window of this process.
@@ -99,7 +104,7 @@ pub fn show_overlay(window: &WebviewWindow, content: Size) -> Result<Shown> {
 pub fn hide_overlay(window: &WebviewWindow) -> Result<()> {
     on_main_thread(window, |window| {
         // SAFETY: the handle belongs to a live window of this process.
-        let _ = unsafe { ShowWindow(window.hwnd()?, SW_HIDE) };
+        let _ = unsafe { ShowWindow(handle_of(window)?, SW_HIDE) };
         Ok(())
     })
 }
