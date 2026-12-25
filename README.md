@@ -79,7 +79,7 @@ Prerequisites:
 
 - Rust, installed with [rustup](https://rustup.rs); the toolchain version is picked up from the
   repository;
-- [Node.js](https://nodejs.org) 24;
+- [Node.js](https://nodejs.org) 26;
 - [PowerShell 7](https://learn.microsoft.com/powershell/scripting/install/installing-powershell);
 - the platform build tools: Xcode Command Line Tools on macOS, Microsoft C++ Build Tools on Windows.
 
