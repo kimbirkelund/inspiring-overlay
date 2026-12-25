@@ -149,7 +149,7 @@ jobs:
           echo "path=$notes" >> "$GITHUB_OUTPUT"
 
       - name: Publish GitHub Release
-        uses: softprops/action-gh-release@v3.1.0
+        uses: softprops/action-gh-release@v3.1.1
         with:
           tag_name: ${{ needs.version.outputs.tag }}
           # For an rc push the tag doesn't exist yet; without this the API creates it
