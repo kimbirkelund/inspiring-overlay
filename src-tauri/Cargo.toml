@@ -26,7 +26,7 @@ objc2-app-kit = "=0.3.2"
 objc2-core-foundation = "=0.3.2"
 objc2-core-graphics = "=0.3.2"
 objc2-foundation = "=0.3.2"
-tauri-nspanel = { git = "https://github.com/ahkohd/tauri-nspanel", rev = "3ffa93ed14e0f8e857e43619b4157f2a685d35a4" }
+tauri-nspanel = { git = "https://github.com/ahkohd/tauri-nspanel", rev = "15cb52f49b3d0933c95b8fe1f45f0cc524474fcb" }
 
 [target.'cfg(target_os = "windows")'.dependencies]
 windows = { version = "=0.101.0", features = [
